@@ -1,0 +1,87 @@
+internetsuche:
+  alias: Internetsuche
+  description: Sucht im Internet nach aktuellen Informationen wie Wetter, Nachrichten,
+    Sportergebnissen, Öffnungszeiten, Preisen und allgemeinen Fakten. Nutze dieses
+    Werkzeug immer, wenn du eine Frage nicht sicher aus eigenem Wissen beantworten
+    kannst oder aktuelle Informationen brauchst.
+  mode: parallel
+  fields:
+    suchbegriff:
+      name: Suchbegriff
+      description: Wonach im Internet gesucht werden soll, zum Beispiel Wetter morgen
+        Berlin
+      required: true
+      selector:
+        text: {}
+  sequence:
+  - action: rest_command.searxng_suche
+    data:
+      suchbegriff: '{{ suchbegriff }}'
+    response_variable: ergebnis
+  - variables:
+      treffer: "{% set d = ergebnis.content %} {% set ns = namespace(liste=[], urls=[]) %}
+        {% if d is mapping %}\n  {% for r in d.results[:5] %}\n    {% set ns.liste
+        = ns.liste + [r.title ~ ': ' ~ (r.content or '')] %}{% set ns.urls = ns.urls + [r.url or ''] %}\n  {% endfor %}\n{% endif
+        %} {{ {'ergebnisse': ns.liste, 'quellen': ns.urls[:3]} }}"
+  - stop: Fertig
+    response_variable: treffer
+
+wettervorhersage:
+  alias: Wettervorhersage
+  description: Liefert die Wettervorhersage für den eigenen Wohnort für heute und die nächsten Tage (Höchst- und Tiefsttemperatur, Niederschlag, Wetterlage). Immer benutzen, wenn nach dem Wetter morgen, übermorgen oder an einem kommenden Tag gefragt wird.
+  mode: parallel
+  sequence:
+    - action: weather.get_forecasts
+      target:
+        entity_id: weather.home
+      data:
+        type: daily
+      response_variable: vorhersage
+    - stop: Vorhersage geholt
+      response_variable: vorhersage
+
+jarvis_timer:
+  alias: Jarvis Timer starten
+  description: Startet den Küchentimer. Nutze dieses Werkzeug immer, wenn Alex einen Timer stellen möchte, zum Beispiel "Timer auf 10 Minuten". Wenn der Timer abläuft, sagt der Echo am gewählten Ort Bescheid (Standard am PC; sagt Alex in der Küche oder im Bad, das Feld ort setzen). Bestätige danach nur kurz, zum Beispiel "Timer läuft, 10 Minuten."
+  mode: restart
+  fields:
+    minuten:
+      name: Minuten
+      description: Wie viele Minuten der Timer laufen soll, zum Beispiel 10
+      required: true
+      selector:
+        number:
+          min: 0.5
+          max: 600
+          step: 0.5
+    ort:
+      name: Ort
+      description: Wo der Timer am Ende ansagen soll. kueche (Küchen-Echo), studio (am PC von Alex) oder bad (Badezimmer). Ohne Angabe studio.
+      required: false
+      selector:
+        select:
+          options:
+            - kueche
+            - studio
+            - bad
+  sequence:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.kuechentimer_ort
+      data:
+        value: "{{ ort if ort in ['kueche', 'studio', 'bad'] else 'studio' }}"
+    - action: timer.start
+      target:
+        entity_id: timer.kuechentimer
+      data:
+        duration: "{{ ((minuten | float(0)) * 60) | int }}"
+
+jarvis_timer_stopp:
+  alias: Jarvis Timer stoppen
+  description: Stoppt bzw. bricht den laufenden Küchentimer ab. Nutze dieses Werkzeug, wenn Alex sagt "Timer stopp", "Timer abbrechen" oder "Timer aus". Bestätige danach nur kurz.
+  mode: single
+  sequence:
+    - action: timer.cancel
+      target:
+        entity_id: timer.kuechentimer
+

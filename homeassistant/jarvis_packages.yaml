@@ -1,0 +1,193 @@
+# Jarvis-Bausteine fuer Home Assistant (Ausschnitt aus configuration.yaml).
+# Entitaets-IDs (Echo, Kamera, Satellit) an das eigene System anpassen.
+# Webhook-IDs: eigene lange Zufallswerte statt CHANGE-ME eintragen.
+
+rest_command:
+  searxng_suche:
+    url: "http://192.168.1.30:30053/search?q={{ suchbegriff | urlencode }}&format=json&language=de"
+    method: GET
+    timeout: 30
+
+automation musikan:
+  - id: musik_an_spotify
+    alias: Musik an per Sprache (Spotify)
+    mode: single
+    trigger:
+      - platform: webhook
+        webhook_id: musik-an-CHANGE-ME
+        allowed_methods:
+          - POST
+        local_only: true
+      - platform: conversation
+        command:
+          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] (spiel|spiele) [mal] [bitte] [die|meine|etwas|ein bisschen] (musik|spotify|playlist) [ab] [bitte]"
+          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] [die] (musik|spotify) (an|ein|anmachen|einschalten|abspielen|starten|spielen|laufen lassen) [bitte]"
+          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] (mach|schalte|schalt) [mal] [die] (musik|spotify) (an|ein) [bitte]"
+          - "[hey] [jarvis|javis] lass [mal] [die] musik laufen [bitte]"
+    action:
+      - set_conversation_response: ""
+      - action: media_player.media_play
+        target:
+          entity_id: media_player.spotify
+        continue_on_error: true
+      - wait_template: "{{ is_state('media_player.spotify', 'playing') }}"
+        timeout: 4
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: >-
+              {{ not is_state('media_player.spotify', 'playing')
+                 and (state_attr('media_player.spotify', 'source_list') or []) | select('search', '(?i)mein-pc') | list | count > 0 }}
+        then:
+          - action: media_player.select_source
+            target:
+              entity_id: media_player.spotify
+            data:
+              source: "{{ (state_attr('media_player.spotify', 'source_list') or []) | select('search', '(?i)mein-pc') | first }}"
+            continue_on_error: true
+          - delay: 2
+          - action: media_player.media_play
+            target:
+              entity_id: media_player.spotify
+            continue_on_error: true
+
+input_text:
+  kuechentimer_ort:
+    name: Küchentimer Ansageort
+    initial: studio
+
+timer:
+  kuechentimer:
+    name: Küchentimer
+    restore: true
+
+automation kuechentimer:
+  - id: kuechentimer_start
+    alias: Küchentimer starten (Sprache)
+    mode: queued
+    trigger:
+      - platform: webhook
+        webhook_id: timer-CHANGE-ME
+        allowed_methods:
+          - POST
+        local_only: true
+      - platform: conversation
+        command:
+          - "[hey] [jarvis|javis] [kannst du] [bitte] [mal] (stell|stelle|setz|setze|starte|start|mach) [mir] [bitte] [mal] [einen|den] (timer|küchentimer) (auf|für|über|von) {minuten} (minute|minuten) [in der küche|in die küche|im studio|ins studio|im keller|in den keller|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]"
+          - "[hey] [jarvis|javis] [einen] (timer|küchentimer) [auf|für|über|von] {minuten} (minute|minuten) [in der küche|in die küche|im studio|ins studio|im keller|in den keller|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]"
+          - "[hey] [jarvis|javis] {minuten} (minute|minuten) (timer|küchentimer) [in der küche|in die küche|im studio|ins studio|im keller|in den keller|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]"
+    variables:
+      roh: "{{ trigger.slots.minuten if trigger.platform == 'conversation' else (trigger.json.minuten if trigger.json is defined else 0) }}"
+      ort: >-
+        {% set t = (trigger.sentence if trigger.platform == 'conversation' else ((trigger.json.ort if trigger.json is defined and trigger.json.ort is defined else '') | string)) | lower %}{% if 'küche' in t or 'kueche' in t %}kueche{% elif 'bad' in t %}bad{% else %}studio{% endif %}
+      minuten: "{% set w = {'ein':1,'eine':1,'einer':1,'zwei':2,'drei':3,'vier':4,'fünf':5,'sechs':6,'sieben':7,'acht':8,'neun':9,'zehn':10,'elf':11,'zwölf':12,'dreizehn':13,'vierzehn':14,'fünfzehn':15,'sechzehn':16,'siebzehn':17,'achtzehn':18,'neunzehn':19,'zwanzig':20,'fünfundzwanzig':25,'dreißig':30,'fünfunddreißig':35,'vierzig':40,'fünfundvierzig':45,'fünfzig':50,'fünfundfünfzig':55,'sechzig':60,'neunzig':90,'halbe':0.5} %}{% set t = (roh | string | lower | trim | replace(',', '.')) %}{{ (t | float(0)) if (t | float(0)) > 0 else w.get(t, 0) }}"
+    action:
+      - if:
+          - condition: template
+            value_template: "{{ minuten | float(0) > 0 }}"
+        then:
+          - action: script.jarvis_timer
+            data:
+              minuten: "{{ minuten }}"
+              ort: "{{ ort }}"
+          - set_conversation_response: "Timer läuft, {{ minuten | float | round(1) | string | replace('.0', '') | replace('.', ',') }} Minuten{{ ', Ansage in der Küche' if ort == 'kueche' else (', Ansage im Bad' if ort == 'bad' else '') }}."
+        else:
+          - set_conversation_response: "Wie viele Minuten soll der Timer laufen?"
+  - id: kuechentimer_stopp
+    alias: Küchentimer stoppen (Sprache)
+    trigger:
+      - platform: conversation
+        command:
+          - "[hey] [jarvis|javis] [den] (timer|küchentimer) (stopp|stoppen|aus|abbrechen|beenden|löschen) [bitte]"
+          - "[hey] [jarvis|javis] [bitte] (stopp|stoppe|beende|lösch|lösche) [bitte] [den] (timer|küchentimer)"
+          - "[hey] [jarvis|javis] brich [den] (timer|küchentimer) ab"
+    action:
+      - action: script.jarvis_timer_stopp
+      - set_conversation_response: "Timer gestoppt."
+  - id: kuechentimer_rest
+    alias: Küchentimer Restzeit (Sprache)
+    trigger:
+      - platform: conversation
+        command:
+          - "[hey] [jarvis|javis] wie lange (läuft|dauert|geht) [der] (timer|küchentimer) noch"
+          - "[hey] [jarvis|javis] wie viel zeit (hat|bleibt|braucht) [der] (timer|küchentimer) noch"
+    action:
+      - set_conversation_response: >-
+          {% if is_state('timer.kuechentimer', 'active') %}{% set s = ((as_datetime(state_attr('timer.kuechentimer', 'finishes_at')) - now()).total_seconds()) | int %}{% set m = s // 60 %}{% set r = s % 60 %}Noch {% if m > 0 %}{{ m }} {{ 'Minute' if m == 1 else 'Minuten' }}{% if r > 0 %} und {% endif %}{% endif %}{% if r > 0 or m == 0 %}{{ r }} Sekunden{% endif %}.{% elif is_state('timer.kuechentimer', 'paused') %}Der Timer ist angehalten.{% else %}Es läuft gerade kein Timer.{% endif %}
+  - id: kuechentimer_abgelaufen
+    alias: Küchentimer abgelaufen (Ansage PC, Küche oder Bad)
+    trigger:
+      - platform: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.kuechentimer
+    action:
+      - if:
+          - condition: template
+            value_template: "{{ states('input_text.kuechentimer_ort') in ['kueche', 'bad'] }}"
+        then:
+          - action: notify.send_message
+            target:
+              entity_id: >-
+                {{ {'kueche': 'notify.kuche_echo_sprechen', 'bad': 'notify.badezimmer_sprechen'}[states('input_text.kuechentimer_ort')] }}
+            data:
+              message: "Der Timer ist abgelaufen."
+        else:
+          - action: assist_satellite.announce
+            target:
+              entity_id: assist_satellite.pc_satellit
+            data:
+              message: "Der Timer ist abgelaufen."
+              preannounce: true
+
+automation haustuer:
+  - id: haustuer_klingel_ansage
+    alias: Haustür Klingel – Jarvis sagt an
+    mode: single
+    max_exceeded: silent
+    trigger:
+      - platform: state
+        entity_id: event.haustur_klingeln
+        not_from:
+          - unavailable
+          - unknown
+      - platform: webhook
+        webhook_id: klingeltest-CHANGE-ME
+        allowed_methods:
+          - POST
+        local_only: true
+    action:
+      - action: shell_command.klingel_pc_signal
+        continue_on_error: true
+      - action: assist_satellite.announce
+        target:
+          entity_id: assist_satellite.pc_satellit
+        data:
+          message: "Es klingelt an der Haustür."
+          preannounce: true
+        continue_on_error: true
+      - delay: 10
+  - id: haustuer_sprechen_knopf
+    alias: Haustür am PC zeigen (Sprache, Stream Deck, Jarvis)
+    mode: single
+    trigger:
+      - platform: webhook
+        webhook_id: haustuer-CHANGE-ME
+        allowed_methods:
+          - POST
+        local_only: true
+      - platform: conversation
+        command:
+          - "[hey] [jarvis|javis] [bitte] [kannst du] (zeig|zeige|öffne|öffnen) [mir] [bitte] [mal] [die] (haustür|haustürkamera|türkamera|klingel|klingelkamera|tür|kamera) [bitte]"
+          - "[hey] [jarvis|javis] [bitte] (haustür|haustürkamera|türkamera) [zeigen|öffnen|anzeigen] [bitte]"
+          - "[hey] [jarvis|javis] wer (ist|steht) [da] (an|vor) der tür"
+    action:
+      - action: shell_command.klingel_pc_signal
+      - if:
+          - condition: template
+            value_template: "{{ trigger.platform == 'conversation' }}"
+        then:
+          - set_conversation_response: "Hier ist die Haustür."
+
+shell_command:
+  klingel_pc_signal: "date +%s > /config/www/klingel.txt"

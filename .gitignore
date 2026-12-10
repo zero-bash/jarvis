@@ -1,0 +1,6 @@
+.env
+*.bak*
+*.vor-*
+__pycache__/
+venv/
+*.log

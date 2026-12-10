@@ -1,0 +1,94 @@
+# JARVIS – a local voice assistant with a personal experience memory
+
+> **Status: work in progress.** This is a home project that runs every day, but it is young and still has rough edges.
+> We publish it early to exchange ideas, learn from others and help people who are stuck at the same places.
+
+*Deutsche Fassung: [README.de.md](README.de.md)*
+
+## The idea
+
+Today's AI assistants know a lot about the world, but very little about *you*. Things you explained yesterday,
+corrections you made, decisions and their outcomes are forgotten. JARVIS tries a different approach:
+
+- a **local, persistent experience memory** that belongs to the user (PostgreSQL + pgvector),
+- memories are typed (**fact, assumption, conclusion, mistake/rule**) and linked, corrections are kept,
+- entries are **switched off, not deleted**, so the history stays traceable,
+- the assistant is meant as an **extension of the human – a "third arm"**, not a digital person.
+
+The research question behind it: *Does a structured, personal experience memory measurably help an AI make better
+decisions, avoid repeated mistakes and recognise connections more reliably?* A simple with/without-memory comparison
+is planned and will be published here.
+
+## Architecture
+
+```
+ microphone ──► Home Assistant voice pipeline ──► memory proxy ──► local LLM (Ollama)
+ (browser satellite,        wake word "Jarvis",        │   finds / stores memories
+  later ESP32 boxes)        Whisper, TTS               ▼
+                                                  PostgreSQL + pgvector
+```
+
+| Folder | What it is |
+|---|---|
+| `proxy/` | `gedaechtnis_proxy.py` – sits between Home Assistant and Ollama. Retrieves fitting memories, learns new personal facts (with a strict filter), handles conversation mode, music and front-door requests, internet search fallback via SearXNG. `jarvis.py` – small CLI to add/search memories. |
+| `database/` | `docker-compose.yml` for PostgreSQL with pgvector and `schema.sql` (structure only, no data). |
+| `homeassistant/` | Kitchen timer with room choice, Spotify "music on", doorbell announcement, "show me the front door" voice command, helper scripts for the LLM. |
+| `windows/` | `klingel_waechter.ps1` – opens the doorbell camera window in the foreground when someone rings (outbound polling only, no open port). `fertig_hook.ps1` – small sound hook. |
+
+Language of code comments and prompts: German (it is a German-speaking household). Contributions in English are welcome.
+
+## What works today
+
+- Wake word "Jarvis" (custom openWakeWord model), local speech recognition, natural local voice
+- Personal memory: remembers facts, uses them only when relevant, daily review, voice confirmation of facts
+- Kitchen timer ("Timer 10 Minuten in der Küche") with announcement on the PC or a chosen room speaker
+- "Musik an" – resumes the last Spotify playlist
+- Doorbell (Ring): spoken announcement on the PC, live camera window pops up, two-way talk from the PC
+- "Zeig mir die Haustür" opens the camera window, also in the middle of a conversation
+
+## What still stumbles
+
+- The small local model sometimes misunderstands, invents things or answers too long
+- Home Assistant skips fixed sentence triggers in conversation mode – the proxy works around that with its own detection
+- Memory quality depends on the filter; some clean-up is still manual
+- No proper evaluation yet (see research question)
+
+## Setup (short)
+
+1. `database/`: copy `proxy/.env.example` to `.env`, set a password, `docker compose up -d`, load `schema.sql`.
+2. `proxy/`: Python 3.12+, `pip install psycopg requests python-dotenv urllib3`, run `gedaechtnis_proxy.py` and point
+   Home Assistant's Ollama integration to the proxy instead of Ollama.
+3. `homeassistant/`: merge the blocks into your configuration, replace entity IDs and every `CHANGE-ME` webhook ID
+   with your own long random value.
+4. `windows/`: adjust addresses at the top of the scripts.
+
+A detailed step-by-step guide will follow.
+
+## Join in
+
+Questions, ideas, criticism: please open an issue. Especially welcome:
+memory design (linking, forgetting, contradictions), evaluation methods, and better German small models.
+
+## Thanks
+
+Home Assistant · Ollama · pgvector · Whisper · openWakeWord · SearXNG ·
+[voice-satellite-card](https://github.com/jxlarrea) by jxlarrea · [Ring View](https://github.com/thomasgregg/ring-view) by thomasgregg ·
+openwakeword-trainer by lgpearson1771 · pocket-tts-german-wyoming by marco-taylor · chiabre ·
+MUSAN corpus (CC BY 4.0) · and the research projects that inspired the memory design: MemGPT/Letta, Mem0, Zep/Graphiti, A-MEM, HippoRAG.
+
+## License
+
+MIT, see `LICENSE`. Third-party components keep their own licenses.
+
+---
+
+## Deutsche Kurzfassung
+
+JARVIS ist ein lokaler Sprachassistent mit einem persönlichen Erfahrungsgedächtnis. Das Gedächtnis gehört dem Nutzer,
+liegt lokal in PostgreSQL und speichert Tatsachen, Vermutungen, Schlussfolgerungen sowie Fehler und daraus abgeleitete
+Regeln, miteinander verknüpft. Einträge werden abgeschaltet statt gelöscht. Die KI soll den Menschen erweitern – wie ein
+dritter Arm – und kein eigenes Bewusstsein vortäuschen.
+
+Das Projekt ist ein **Werkstattbericht**: Es läuft im Alltag (Wachwort, Timer, Musik, Türklingel mit Gegensprechen am PC),
+hat aber noch Holpersteine. Wir veröffentlichen früh, um uns auszutauschen: Wer an derselben Stelle hängt, soll hier Hilfe
+finden – und wir freuen uns über Ideen und Kritik. Einfach ein Issue aufmachen.
