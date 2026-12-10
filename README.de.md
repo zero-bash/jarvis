@@ -43,13 +43,17 @@ Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier verö
 - „Musik an“ – setzt die letzte Spotify-Playlist fort
 - Türklingel (Ring): Ansage am PC, Live-Kamerafenster springt nach vorn, Gegensprechen vom PC aus
 - „Zeig mir die Haustür“ öffnet das Kamerafenster, auch mitten im Gespräch
+- **Ratgeber-Modus**: Bei einem Problem („meine Tomaten wachsen nicht“) stellt Jarvis erst die richtigen Rückfragen, merkt sich die Antworten und rät dann
+- **Das Ohr – Sprechererkennung**: ein kleiner lokaler Stimmabdruck (sherpa-onnx, WeSpeaker-Modell) vor Whisper. Jarvis weiß, wer spricht; Gäste und andere Hausbewohner bekommen nie die privaten Erinnerungen des Besitzers. Anlernen per Sprache („Lerne meine Stimme“), „Wer bin ich?“, „Vergiss meine Stimme“. Stimmabdrücke verlassen nie das Haus.
+- Datum und Jahreszahlen wandelt die Zwischenstation nach festen Regeln in gesprochene Worte um, nicht das Sprachmodell
 
 ## Was noch holpert
 
 - Das kleine lokale Sprachmodell versteht manchmal falsch, erfindet etwas oder antwortet zu lang
 - Home Assistant überspringt im Gesprächsmodus feste Sätze – die Zwischenstation fängt das mit eigener Erkennung ab
 - Die Qualität des Gedächtnisses hängt am Filter; manches Aufräumen geschieht noch von Hand
-- Noch keine richtige Auswertung (siehe Forschungsfrage)
+- Das kleine Modell gibt gespeicherte Tatsachen gut wieder, **kombiniert** sie aber noch schwach (seltsame Vorschläge)
+- Eine erste Auswertung gibt es (siehe [evaluation/RESULTS.md](evaluation/RESULTS.md)), aber nur mit einem Nutzer und 34 Fragen
 
 ## Einrichtung (kurz)
 

@@ -202,8 +202,55 @@ def aussprache_liste():
     return AUSSPRACHE["liste"]
 
 
-def aussprechen(text):
+EINER = ["", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf",
+         "dreizehn", "vierzehn", "fünfzehn", "sechzehn", "siebzehn", "achtzehn", "neunzehn"]
+ZEHNER = ["", "", "zwanzig", "dreißig", "vierzig", "fünfzig", "sechzig", "siebzig", "achtzig", "neunzig"]
+MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+ORDNUNG = {1: "ers", 3: "drit", 7: "sieb", 8: "ach"}
+
+
+def zahl_wort(n):
+    if n < 20:
+        return EINER[n]
+    if n < 100:
+        return (EINER[n % 10] + "und" if n % 10 else "") + ZEHNER[n // 10]
+    return EINER[n // 100] + "hundert" + zahl_wort(n % 100)
+
+
+def jahr_wort(j):
+    if 1100 <= j < 2000:
+        return zahl_wort(j // 100) + "hundert" + ("eins" if j % 100 == 1 else zahl_wort(j % 100))
+    return "zweitausend" + ("eins" if j % 1000 == 1 else zahl_wort(j % 1000))
+
+
+def tag_wort(t, endung):
+    stamm = ORDNUNG.get(t, zahl_wort(t) + ("s" if t >= 20 else ""))
+    return stamm + "te" + endung
+
+
+ENDUNG_N = re.compile(r"(?:\b(?:am|vom|zum|beim|bis zum|ab dem|seit dem|dem)\s+)$", re.I)
+DATUM_PUNKT = re.compile(r"\b([0-3]?\d)\.([01]?\d)\.((?:1[1-9]|20)\d\d)\b")
+DATUM_MONAT = re.compile(r"\b([0-3]?\d)\.\s+(" + "|".join(MONATE) + r")\b")
+JAHR = re.compile(r"(?<![\d.,])\b((?:1[1-9]|20)\d\d)\b(?![.,]\d)(?!\s*(?:Euro|€|Meter|Kilo|Gramm|Watt|Prozent|Grad|Stück|Mal|Fälle|Kilometer|Mark|Dollar|Byte|MB|GB|Zeilen|Wörter|Menschen|Leute)\b)")
+
+
+def zahlen_sprechen(text, vorher=""):
+    def tag(m, monat):
+        t = int(m[1])
+        if not 1 <= t <= 31:
+            return m[0]
+        davor = vorher + text[:m.start()]
+        endung = "n" if ENDUNG_N.search(davor) else "" if re.search(r"\b(?:der|die|das)\s+$", davor, re.I) else "r"
+        return f"{tag_wort(t, endung)} {monat}"
+    text = DATUM_PUNKT.sub(lambda m: (tag(m, MONATE[int(m[2]) - 1]) + " " + jahr_wort(int(m[3])))
+                           if 1 <= int(m[2]) <= 12 else m[0], text)
+    text = DATUM_MONAT.sub(lambda m: tag(m, m[2]), text)
+    return JAHR.sub(lambda m: jahr_wort(int(m[1])), text)
+
+
+def aussprechen(text, vorher=""):
     text = EMOJI.sub("", text)
+    text = zahlen_sprechen(text, vorher)
     text = UHRZEIT.sub(lambda m: f"{int(m[1])} Uhr" + ("" if m[2] == "00" else f" {int(m[2])}"), text)
     for muster, sprich in aussprache_liste():
         text = muster.sub(lambda _: sprich, text)
@@ -225,7 +272,10 @@ def emoji_weg(zeile, stand):
         schnitt = max(ganz.rfind(" "), ganz.rfind("\n"))
         schnitt = max(ganz.rfind(" ", 0, max(schnitt, 0)), ganz.rfind("\n", 0, max(schnitt, 0)))
         teil, stand["rest"] = (ganz[:schnitt + 1], ganz[schnitt + 1:]) if schnitt >= 0 else ("", ganz)
-    m["content"] = aussprechen(teil)
+        tag = re.search(r"\b[0-3]?\d\.\s*$", teil)
+        if tag:
+            teil, stand["rest"] = teil[:tag.start()], teil[tag.start():] + stand["rest"]
+    m["content"] = aussprechen(teil, stand.get("text", "")[-20:])
     stand["text"] = stand.get("text", "") + m["content"]
     if d.get("done") and stand.get("weiter") and stand.get("text", "").strip() and not stand["text"].rstrip().endswith("?"):
         m["content"] += " ?"
@@ -255,6 +305,8 @@ def zwangsfrage(anfrage):
     if SELBST.search(text) and not NUTZER_WORT.search(text):
         return None
     if MUSIK.search(text) or HAUSTUER.search(text) or satzfetzen(text):
+        return None
+    if ratgeber_frage(text) or ratgeber_stand():
         return None
     return text
 
@@ -529,16 +581,272 @@ def auto_merken(text):
         print(f"Auto-Merken fehlgeschlagen: {fehler}", flush=True)
 
 
+RATGEBER_MINUTEN = 10
+RATGEBER = re.compile(
+    r"\b(?:warum|wieso|weshalb)\b.{0,80}\b(?:nicht|kaum|nie|kein\w*)\b"
+    r"|\b(?:funktionier\w*|klappt|geht|gehen|l(?:ä|ae)uft|w(?:ä|ae)chst|wachsen|wollen|will)\s+(?:\w+\s+){0,3}nicht\b"
+    r"|\bkaputt\b|\bproblem\w*\b|\bhilf\s+mir\b|\bwas\s+mach\w*\s+(?:ich|wir)\s+falsch\b|\bkomisch\b"
+    r"|\bsieht\b.{0,40}\baus\b|\bsehen\b.{0,40}\baus\b", re.I)
+RATGEBER_ICH = re.compile(r"\b(ich|mir|mich|mein\w*|wir|uns\w*)\b|\bsieht\b.{0,40}\baus\b|\bsehen\b.{0,40}\baus\b|\bkomisch\b", re.I)
+RATGEBER_NEU = re.compile(r"\b(warum|wieso|weshalb|hilf|problem\w*|was\s+mach\w*\s+(?:ich|wir)\s+falsch)\b", re.I)
+RATGEBER_HINWEIS = (
+    "Alex hat ein Problem und möchte deinen Rat. Das Problem: «{thema}». "
+    "Geh wie ein guter, fürsorglicher Ratgeber ins Gespräch, dem Alex' Sache am Herzen liegt. "
+    "Schau zuerst in die Erinnerungen und ins bisherige Gespräch: Stehen dort schon Angaben zu diesem Thema, "
+    "etwa Mengen, Orte oder was schon versucht wurde, dann nenne sie kurz. Allgemeine Wünsche oder Beispiele in den Erinnerungen sind keine früheren Angaben. "
+    "Behaupte aber nie eine frühere Angabe, die dort nicht wirklich steht, und frag nicht erneut nach etwas, das dort steht. "
+    "Fehlen wichtige Angaben und hast du in diesem Gespräch noch nicht nachgefragt, stelle zwei bis drei gezielte Rückfragen "
+    "in ein oder zwei kurzen Sätzen und ende mit einem Fragezeichen. "
+    "Hast du schon nachgefragt oder weißt du genug, dann gib jetzt einen konkreten, einfachen Rat und vergleiche mit den früheren Angaben, "
+    "zum Beispiel ob es zu viel oder zu wenig war, und was Alex ab jetzt anders machen soll.")
+RATGEBER_REGEL = ("Hier geht es um ein Problem von Alex. Frage gezielt nach, bevor du einen Rat gibst, und suche nicht sofort im Internet; "
+                  "nutze die Internetsuche höchstens, um deinen Rat abzusichern. Nutze passende Angaben aus deinem Gedächtnis und frag nicht erneut danach. ")
+RATGEBER_MERKEN = (
+    "Alex bespricht mit seinem Assistenten ein Problem: «{thema}»\n"
+    "Dazu hat Alex gerade gesagt: «{satz}»\n\n"
+    "Fasse die Angaben, die Alex darin über seine Lage macht (zum Beispiel Mengen, Orte, Zeiten, was er getan hat), "
+    "in genau einem kurzen Satz in der Du-Form zusammen, mit einem Stichwort zum Thema vorne und einem Doppelpunkt, "
+    "zum Beispiel: Tomaten: Du gießt täglich zehn Tropfen, die Setzlinge stehen am Ostfenster. "
+    "Erfinde nichts dazu. Enthält Alex' Satz keine solchen Angaben, antworte genau: NEIN")
+
+
+def ratgeber_frage(text):
+    return (bool(RATGEBER.search(text)) and bool(RATGEBER_ICH.search(text))
+            and not re.search(r"\bwie\s+(?:sieht|sehen)\b", text, re.I)
+            and not (MUSIK.search(text) or HAUSTUER.search(text) or MERK_MUSTER.match(text)
+                     or GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text) or STREAMER_MUSTER.match(text)))
+
+
+def ratgeber_stand():
+    try:
+        with jarvis.verbinden() as db:
+            z = db.execute("SELECT wert, datum > now() - make_interval(mins => %s) FROM einstellungen WHERE name = 'ratgeber_thema'",
+                           (RATGEBER_MINUTEN,)).fetchone()
+        return z[0] if z and z[0] and z[1] else None
+    except Exception as fehler:
+        print(f"Ratgeber nicht lesbar: {fehler}", flush=True)
+        return None
+
+
+def ratgeber_setzen(wert):
+    with jarvis.verbinden() as db:
+        if db.execute("UPDATE einstellungen SET wert = %s, datum = now() WHERE name = 'ratgeber_thema'", (wert,)).rowcount == 0:
+            db.execute("INSERT INTO einstellungen (name, wert, datum) VALUES ('ratgeber_thema', %s, now())", (wert,))
+
+
+def ratgeber_pruefen(text):
+    """Gibt (thema, neu) zurück, wenn gerade ein Ratgeber-Gespräch läuft oder beginnt."""
+    try:
+        if GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text):
+            if ratgeber_stand():
+                ratgeber_setzen("")
+                print("Ratgeber: beendet", flush=True)
+            return None, False
+        thema = ratgeber_stand()
+        if ratgeber_frage(text) and (not thema or RATGEBER_NEU.search(text)):
+            ratgeber_setzen(text[:300])
+            print(f"Ratgeber: neues Problem: {text[:80]}", flush=True)
+            return text[:300], True
+        if thema and not (MUSIK.search(text) or HAUSTUER.search(text) or MERK_MUSTER.match(text)):
+            ratgeber_setzen(thema)
+            print(f"Ratgeber: Antwort zu '{thema[:60]}': {text[:80]}", flush=True)
+            return thema, False
+    except Exception as fehler:
+        print(f"Ratgeber uebersprungen: {fehler}", flush=True)
+    return None, False
+
+
+def ratgeber_merken(thema, text, person=None):
+    try:
+        time.sleep(2)  # erst die eigentliche Antwort an Ollama lassen
+        if streamer():
+            return
+        antwort = requests.post(f"{jarvis.OLLAMA_URL}/api/chat", timeout=120, json={
+            "model": jarvis.CHAT_MODELL, "stream": False,
+            "messages": [{"role": "user", "content": RATGEBER_MERKEN.format(thema=thema, satz=text) if not person else
+                          RATGEBER_MERKEN.format(thema=thema, satz=text).replace("Alex", person).replace(
+                              "in der Du-Form", f"in der dritten Person mit dem Namen {person}").replace(
+                              "Du gießt", f"{person} gießt")}],
+            "options": {"temperature": 0, "num_predict": 100}})
+        antwort.raise_for_status()
+        satz = antwort.json()["message"]["content"].strip().strip('"»«„“').strip()
+        if satz.upper().startswith("NEIN") or not (10 <= len(satz) <= 300) or "\n" in satz:
+            print(f"Ratgeber: nichts zu merken in '{text[:60]}'", flush=True)
+            return
+        vektor = jarvis.einbetten(satz)
+        with jarvis.verbinden() as db:
+            nr = db.execute(
+                "INSERT INTO erinnerungen (inhalt, art, quelle, bedeutung, privat) "
+                "VALUES (%s, 'Tatsache', %s, %s::vector, %s) RETURNING id",
+                (satz, f"Ratgeber-Gespräch (Sprache) {datetime.now():%d.%m.%Y}", vektor,
+                 bool(AUTO_FAMILIE.search(satz)))).fetchone()[0]
+        print(f"Ratgeber gemerkt als Nr. {nr}: {satz}", flush=True)
+    except Exception as fehler:
+        print(f"Ratgeber-Merken fehlgeschlagen: {fehler}", flush=True)
+
+
+STIMM_LIEFERANT = {os.environ.get("KI_IP", "192.168.1.20")}
+STIMME = {"zeit": 0.0, "vektor": None, "kurz": False}
+STIMM_SCHWELLE = 0.55
+STIMM_ABSTAND = 0.08
+STIMM_SEKUNDEN = 20
+ANLERN_SAETZE = 10
+ANLERN_MINUTEN = 15
+STIMM_NAME = r"(?P<name>[a-zäöüß]+)"
+ANLERNEN = re.compile(ANREDE + r"(?:bitte\s+)?lern\w*\s+(?:jetzt\s+)?(?:mein\w*|die)\s+stimme(?:\W+(?:(?:ich\s+bin|hier\s+(?:ist|spricht)|das\s+ist|von)\s+)?" + STIMM_NAME + r")?(?:\W+bitte)?\W*$", re.I)
+STIMME_VERGESSEN = re.compile(ANREDE + r"vergiss\s+die\s+stimme\s+von\s+" + STIMM_NAME + r"\W*$", re.I)
+WER_BIN_ICH = re.compile(r"\b(?:wer\s+bin\s+ich|wer\s+spricht\s+(?:gerade|hier)|erkennst\s+du\s+(?:mich|meine\s+stimme))\W*$", re.I)
+STIMM_TABELLE = {"da": False}
+
+
+def stimm_name(name):
+    name = name.strip().capitalize()
+    return "Alex" if name.lower() in ("alex",) else name
+
+
+def stimm_tabelle():
+    if not STIMM_TABELLE["da"]:
+        with jarvis.verbinden() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS stimmen (id serial PRIMARY KEY, name text NOT NULL, "
+                       "vektor real[] NOT NULL, datum timestamptz NOT NULL DEFAULT now(), aktiv boolean NOT NULL DEFAULT true)")
+        STIMM_TABELLE["da"] = True
+
+
+def stimm_profile():
+    stimm_tabelle()
+    with jarvis.verbinden() as db:
+        zeilen = db.execute("SELECT name, vektor FROM stimmen WHERE aktiv").fetchall()
+    gruppen = {}
+    for name, v in zeilen:
+        gruppen.setdefault(name, []).append(v)
+    profile = {}
+    for name, liste in gruppen.items():
+        n = len(liste[0])
+        mittel = [sum(v[i] for v in liste) / len(liste) for i in range(n)]
+        laenge = sum(x * x for x in mittel) ** 0.5 or 1.0
+        profile[name] = [x / laenge for x in mittel]
+    return profile
+
+
+def anlern_stand():
+    with jarvis.verbinden() as db:
+        z = db.execute("SELECT wert, datum > now() - make_interval(mins => %s) FROM einstellungen WHERE name = 'stimme_anlernen'",
+                       (ANLERN_MINUTEN,)).fetchone()
+    if z and z[0] and z[1] and "|" in z[0]:
+        name, rest = z[0].split("|", 1)
+        return name, int(rest)
+    return None, 0
+
+
+def anlern_setzen(wert):
+    with jarvis.verbinden() as db:
+        if db.execute("UPDATE einstellungen SET wert = %s, datum = now() WHERE name = 'stimme_anlernen'", (wert,)).rowcount == 0:
+            db.execute("INSERT INTO einstellungen (name, wert, datum) VALUES ('stimme_anlernen', %s, now())", (wert,))
+
+
+def stimme_melden(daten):
+    vektor = daten.get("vektor")
+    if vektor is not None and (not isinstance(vektor, list) or len(vektor) != 256):
+        raise ValueError("unerwarteter Fingerabdruck")
+    STIMME.update(zeit=time.time(), vektor=vektor, kurz=bool(daten.get("kurz")))
+    if not vektor:
+        return
+    name, rest = anlern_stand()
+    if name and rest > 0:
+        andere = {n: p for n, p in stimm_profile().items() if n != name}
+        for n, p in andere.items():
+            wert = sum(a * b for a, b in zip(vektor, p))
+            if wert >= STIMM_SCHWELLE:
+                print(f"Anlernen {name}: Satz uebersprungen, klingt nach {n} ({wert:.2f})", flush=True)
+                return
+        with jarvis.verbinden() as db:
+            db.execute("INSERT INTO stimmen (name, vektor) VALUES (%s, %s)", (name, vektor))
+        rest -= 1
+        anlern_setzen(f"{name}|{rest}" if rest > 0 else "")
+        print(f"Stimme angelernt: {name}, noch {rest} Saetze", flush=True)
+
+
+def sprecher():
+    """None = getippt oder niemand angelernt (wie bisher), sonst Name oder 'Gast'."""
+    if time.time() - STIMME["zeit"] > STIMM_SEKUNDEN:
+        return None, 0.0
+    try:
+        profile = stimm_profile()
+    except Exception as fehler:
+        print(f"Stimmen nicht lesbar: {fehler}", flush=True)
+        return None, 0.0
+    if not profile:
+        return None, 0.0
+    if STIMME["kurz"] or not STIMME["vektor"]:
+        return "Gast", 0.0
+    v = STIMME["vektor"]
+    werte = sorted(((sum(a * b for a, b in zip(v, p)), name) for name, p in profile.items()), reverse=True)
+    beste, name = werte[0]
+    zweite = werte[1][0] if len(werte) > 1 else -1.0
+    print(f"Stimmvergleich: {[(n, round(w, 2)) for w, n in werte]}", flush=True)
+    if beste >= STIMM_SCHWELLE and beste - zweite >= STIMM_ABSTAND:
+        return name, beste
+    return "Gast", beste
+
+
+def stimm_befehl(text, wer):
+    """Sprachbefehle rund ums Anlernen. Gibt einen Hinweis für das Modell zurück oder None."""
+    a = ANLERNEN.match(text)
+    if a:
+        name = stimm_name(a["name"] if a["name"] and a["name"].lower() not in ("bitte", "jetzt", "mal") else "Alex")
+        profile = stimm_profile()
+        darf = wer == "Alex" or "Alex" not in profile or (name != "Alex" and name not in profile)
+        if not darf:
+            print(f"Anlernen abgelehnt: {name} (Sprecher {wer})", flush=True)
+            return (f"Jemand möchte die Stimme von {name} anlernen, aber das darf nur Alex freigeben. "
+                    "Sag freundlich, dass Alex das Anlernen starten muss.")
+        anlern_setzen(f"{name}|{ANLERN_SAETZE}")
+        print(f"Anlernen gestartet: {name}", flush=True)
+        return (f"Antworte nur mit genau diesem Satz: Alles klar, {name}. Sprich jetzt einfach die nächsten zehn Sätze "
+                "ganz normal mit mir, dann kenne ich deine Stimme.")
+    v = STIMME_VERGESSEN.match(text)
+    if v:
+        name = stimm_name(v["name"])
+        if wer != "Alex":
+            return "Nur Alex darf eine Stimme vergessen lassen. Sag das freundlich und kurz."
+        stimm_tabelle()
+        with jarvis.verbinden() as db:
+            n = db.execute("UPDATE stimmen SET aktiv = false WHERE name = %s AND aktiv", (name,)).rowcount
+        print(f"Stimme abgeschaltet: {name} ({n} Proben)", flush=True)
+        return f"Die Stimme von {name} ist jetzt abgeschaltet ({n} Proben). Bestätige das in einem kurzen Satz."
+    if WER_BIN_ICH.search(text):
+        if wer is None:
+            return "Antworte nur mit genau diesem Satz: Ich habe gerade keine Stimmprobe, deshalb kann ich dich nicht an der Stimme erkennen."
+        if wer == "Gast":
+            return "Antworte nur mit genau diesem Satz: Deine Stimme erkenne ich nicht sicher, für mich bist du gerade ein Gast."
+        return f"Antworte nur mit genau diesem Satz: Ich erkenne deine Stimme, du bist {wer}."
+    return None
+
+
 def anreichern(anfrage):
     nachrichten = anfrage.get("messages") or []
     letzte = max((i for i, n in enumerate(nachrichten) if n.get("role") == "user"), default=None)
+    rat_thema, rat_neu = None, False
+    if letzte is not None and isinstance(nachrichten[letzte].get("content"), str):
+        if letzte == len(nachrichten) - 1:
+            rat_thema, rat_neu = ratgeber_pruefen(nachrichten[letzte]["content"].strip())
+        else:
+            rat_thema = ratgeber_stand()
     if letzte:
-        nachrichten[:] = [n for n in nachrichten[:letzte] if n.get("role") == "system"] + nachrichten[letzte:]
+        verlauf = []
+        if rat_thema:
+            verlauf = [n for n in nachrichten[:letzte] if n.get("role") in ("user", "assistant")
+                       and isinstance(n.get("content"), str) and n["content"].strip()][-6:]
+        nachrichten[:] = [n for n in nachrichten[:letzte] if n.get("role") == "system"] + verlauf + nachrichten[letzte:]
     nutzer = [n for n in nachrichten if n.get("role") == "user" and isinstance(n.get("content"), str)]
     if not nutzer:
         return anfrage
     text = nutzer[-1]["content"].strip()
     anfrage.setdefault("options", {})["num_ctx"] = 16384
+    wer, stimm_wert = sprecher() if nachrichten[-1] is nutzer[-1] else (None, 0.0)
+    fremd = wer not in (None, "Alex")
+    if wer:
+        print(f"Sprecher: {wer} ({stimm_wert:.2f})", flush=True)
     naehe = []
     plaudern = nachrichten[-1] is nutzer[-1] and plaudern_pruefen(text)
     if plaudern:
@@ -547,14 +855,26 @@ def anreichern(anfrage):
     if selbst:
         print("Frage an Jarvis selbst: keine Erinnerungen", flush=True)
     kern = [] if plaudern or selbst else kernwissen()
+    if fremd and kern:
+        weg_kern = privat_nr()
+        kern = [k for k in kern if k[0] not in weg_kern]
     kern_nr = {nr for nr, _ in kern}
     hinweis = ""
     if nachrichten[-1] is nutzer[-1] and len(text.split()) <= 6:
         print(f"Kurze Eingabe: '{text}'", flush=True)
-    befehl = verwalten(text) if nachrichten[-1] is nutzer[-1] else None
+    befehl = None
+    if nachrichten[-1] is nutzer[-1]:
+        try:
+            befehl = stimm_befehl(text, wer)
+        except Exception as fehler:
+            print(f"Stimm-Befehl fehlgeschlagen: {fehler}", flush=True)
+    if befehl is None:
+        befehl = verwalten(text) if nachrichten[-1] is nutzer[-1] else None
     if nachrichten[-1] is nutzer[-1]:
         mitschreiben(text)
-        if not befehl and auto_kandidat(text):
+        if rat_thema and not rat_neu and not befehl and len(text.split()) >= 3 and "?" not in text and wer != "Gast":
+            threading.Thread(target=ratgeber_merken, args=(rat_thema, text, wer if fremd else None), daemon=True).start()
+        elif not rat_thema and not befehl and not fremd and auto_kandidat(text):
             threading.Thread(target=auto_merken, args=(text,), daemon=True).start()
         if not (GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text)):
             gespraech_wach()
@@ -563,6 +883,8 @@ def anreichern(anfrage):
         hinweis = befehl
     elif merke and nachrichten[-1] is nutzer[-1]:
         inhalt = merke["inhalt"].strip()
+        if fremd:
+            inhalt = f"{wer if wer != 'Gast' else 'Ein Gast'} sagt: {inhalt}"
         nr = speichern(inhalt)
         print(f"Gespeichert als Erinnerung Nr. {nr}: {inhalt}", flush=True)
         hinweis = (f"Du hast gerade als Erinnerung Nr. {nr} (Art: Vermutung) gespeichert: {inhalt}\n"
@@ -574,8 +896,8 @@ def anreichern(anfrage):
         if korrigiert != text:
             print(f"Korrigiert: {text} -> {korrigiert}", flush=True)
             nutzer[-1]["content"] = text = korrigiert
-        treffer = [] if plaudern or selbst else [t for t in jarvis.suchen(text) if t[5] >= jarvis.MINDEST_AEHNLICHKEIT]
-        if treffer and (not PERSOENLICH.search(text) or streamer()):
+        treffer = [] if plaudern or selbst else [t for t in jarvis.suchen(f"{rat_thema} {text}" if rat_thema and not rat_neu else text) if t[5] >= jarvis.MINDEST_AEHNLICHKEIT]
+        if treffer and (streamer() or fremd or (wer != "Alex" and not PERSOENLICH.search(text))):
             weg = privat_nr()
             if any(t[0] in weg for t in treffer):
                 print(f"Private Treffer weggelassen: {[t[0] for t in treffer if t[0] in weg]}", flush=True)
@@ -591,6 +913,8 @@ def anreichern(anfrage):
                        "Nutze eine Erinnerung nur, wenn sie genau die gestellte Frage beantwortet. Passt nur der Ort oder ein Stichwort, ignoriere sie. Unterscheide Tatsachen, Vermutungen und "
                        "Schlussfolgerungen und erfinde nichts dazu:\n" + zeilen)
             print(f"Erinnerungen benutzt: {[t[0] for t in passend]}", flush=True)
+    if rat_thema and not befehl:
+        hinweis = RATGEBER_HINWEIS.format(thema=rat_thema) + ("\n\n" + hinweis if hinweis else "")
     if nachrichten[-1] is nutzer[-1] and MUSIK.search(text):
         print("Musikwunsch: Spotify per Webhook starten", flush=True)
         hinweis = MUSIK_HINWEIS if musik_starten() else MUSIK_FEHLER
@@ -607,11 +931,17 @@ def anreichern(anfrage):
                    "Nutze es, wenn eine Frage Alex, Alex' Familie, Vorlieben oder Wohnort betrifft, "
                    "und erfinde nichts dazu:\n" + "\n".join(f"- {ueber_nutzer(inhalt)}" for _, inhalt in kern)
                    + ("\n\n" + hinweis if hinweis else ""))
+    if fremd:
+        hinweis = (hinweis + "\n\n" if hinweis else "") + (
+            f"WICHTIG: Gerade spricht nicht Alex, sondern {wer}. Sprich {wer} mit du und mit Namen an. " if wer != "Gast" else
+            "WICHTIG: Gerade spricht vermutlich nicht Alex, sondern ein Gast, oder die Stimme ist nicht sicher erkannt. Sprich ohne Namen an. ") + (
+            "Das Gedächtnis gehört Alex. Erzähle nichts Privates über Alex oder die Familie, auch nicht auf Nachfrage, "
+            "und tu nicht so, als wäre die Person Alex.")
     if streamer():
         hinweis = (hinweis + "\n\n" if hinweis else "") + ("STREAMER-MODUS IST AN: Alex streamt gerade, Fremde hoeren mit. "
                    "Nenne nie Alex' echten Namen, Wohnort, Firma, Familie oder Haus, auch nicht auf Nachfrage. "
                    "Fragt jemand danach, sag freundlich, dass das privat ist. Sprich Alex nur als Alex an.")
-    hinweis = (hinweis + "\n\n" if hinweis else "") + f"Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}. Diese Uhrzeit ist aktueller als jede frühere Zeitangabe im Gespräch.\n\n" + CHARAKTER + "Du selbst bist eine KI ohne Körper: Du isst und trinkst nichts, und Vorlieben, Gewohnheiten und Erlebnisse aus dem Gedächtnis gehören Alex, nicht dir. Antworte immer auf Deutsch, auch wenn Gerätenamen, Werkzeuge oder Suchergebnisse englisch sind. Deine Antwort wird laut vorgelesen: Schreibe keine Einheitenzeichen, sondern sag zum Beispiel 4 Grad statt 3,6 °C (Temperaturen auf ganze Grad runden) und 98 Prozent Luftfeuchtigkeit statt 98 % Feuchte. Sprich wie ein Mensch im Gespräch: kurze, natürliche Sätze, keine Listen, Sternchen oder Klammern, nicht steif oder förmlich. Halte dich kurz, meist ein bis drei Sätze, außer Alex möchte ausdrücklich mehr oder einen Rückblick. Schreibe Datumsangaben und Jahreszahlen in Worten aus, zum Beispiel dritter März neunzehnhundertneunzig statt 3. März 1990. Schreibe Wörter wie technikaffin mit Bindestrich, also Technik-affin. Wenn Alex etwas erneut fragt, antworte wieder vollständig und verweise nie auf frühere Antworten."
+    hinweis = (hinweis + "\n\n" if hinweis else "") + f"Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}. Diese Uhrzeit ist aktueller als jede frühere Zeitangabe im Gespräch.\n\n" + CHARAKTER + "Du selbst bist eine KI ohne Körper: Du isst und trinkst nichts, und Vorlieben, Gewohnheiten und Erlebnisse aus dem Gedächtnis gehören Alex, nicht dir. Antworte immer auf Deutsch, auch wenn Gerätenamen, Werkzeuge oder Suchergebnisse englisch sind. Deine Antwort wird laut vorgelesen: Schreibe keine Einheitenzeichen, sondern die Einheit als Wort, also Grad statt °C (Temperaturen auf ganze Grad runden) und Prozent statt %. Wetterwerte nennst du nur, wenn sie dir in dieser Runde ein Werkzeug oder eine Internetsuche geliefert hat, sonst sag ehrlich, dass du sie gerade nicht hast. Sprich wie ein Mensch im Gespräch: kurze, natürliche Sätze, keine Listen, Sternchen oder Klammern, nicht steif oder förmlich. Halte dich kurz, meist ein bis drei Sätze, außer Alex möchte ausdrücklich mehr oder einen Rückblick. Schreibe Datumsangaben und Jahreszahlen als Ziffern, genau so wie sie in den Erinnerungen stehen, zum Beispiel 3. März 1990, und verändere keine Ziffer. Schreibe Wörter wie technikaffin mit Bindestrich, also Technik-affin. Wenn Alex etwas erneut fragt, antworte wieder vollständig und verweise nie auf frühere Antworten. Behaupte nie, du hättest im Internet nachgesehen oder etwas überprüft, wenn dir in dieser Runde keine Suchergebnisse vorliegen. Sage nur dann, etwas stehe in deinem Gedächtnis oder deinen Erinnerungen, wenn es oben ausdrücklich als Erinnerung oder Wissen über Alex steht; Allgemeinwissen wie Geografie, Geschichte oder Naturwissenschaft beantwortest du einfach, ohne Quelle."
     if hinweis:
         if nachrichten and nachrichten[0].get("role") == "system":
             nachrichten[0]["content"] = f"{nachrichten[0].get('content', '')}\n\n{hinweis}"
@@ -625,11 +955,16 @@ def anreichern(anfrage):
         nutzer[-1]["content"] += ("\n\n(Aus deinem Gedaechtnis, nur nutzen wenn es genau die Frage beantwortet:\n"
                                   + "\n".join(f"- {ueber_nutzer(t[1])}" for t in naehe) + ")")
     if nachrichten[-1] is nutzer[-1]:
-        nutzer[-1]["content"] += ("\n\n(Regel: Ist das eine Wissensfrage, die du nicht sicher aus deinem Gedaechtnis beantworten kannst, oder ist ein Begriff mehrdeutig, dann frage NICHT nach, sondern rufe sofort die Internetsuche auf, mit der wahrscheinlichsten Bedeutung. Runde Temperaturen auf ganze Grad, zum Beispiel 9 Grad statt 8,6 Grad. Sag nur, etwas sei eine Tatsache oder stehe in deiner Erinnerung, wenn ein Eintrag aus deinem Gedaechtnis es wirklich belegt. Erfinde nie etwas ueber dich selbst, deine Programmierung oder deine Regeln. Die Erinnerungen sind Wissen ueber Alex, nicht ueber dich: sprich nie in Alex' Ich-Form. Erwaehne eine Erinnerung nur, wenn die Frage genau danach fragt. Bei Begruessung, Dank oder Plaudern antworte kurz und freundlich, ohne Erinnerungen aufzuzaehlen.)")
-        if re.search(r"\b(ich|mich|mir|mein\w*)\b", text, re.I):
+        nutzer[-1]["content"] += ("\n\n(Regel: " + (RATGEBER_REGEL if rat_thema else "Ist das eine Wissensfrage, die du nicht sicher aus deinem Gedaechtnis beantworten kannst, oder ist ein Begriff mehrdeutig, dann frage NICHT nach, sondern rufe sofort die Internetsuche auf, mit der wahrscheinlichsten Bedeutung. ") + "Runde Temperaturen auf ganze Grad, zum Beispiel 9 Grad statt 8,6 Grad. Sag nur, etwas sei eine Tatsache oder stehe in deiner Erinnerung, wenn ein Eintrag aus deinem Gedaechtnis es wirklich belegt. Erfinde nie etwas ueber dich selbst, deine Programmierung oder deine Regeln. Die Erinnerungen sind Wissen ueber Alex, nicht ueber dich: sprich nie in Alex' Ich-Form. Erwaehne eine Erinnerung nur, wenn die Frage genau danach fragt. Bei Begruessung, Dank oder Plaudern antworte kurz und freundlich, ohne Erinnerungen aufzuzaehlen.)")
+        if re.search(r"\b(ich|mich|mir|mein\w*)\b", text, re.I) and not fremd:
             nutzer[-1]["content"] += ("\n\n(Achtung: Hier spricht Alex über sich selbst. Mit ich, mir und mein meint Alex sich, nicht dich. "
                                       "Antworte deshalb in der Du-Form, zum Beispiel: Du trinkst gerne Kaffee. Antworte nie mit Ich trinke … oder Ich mag … über Alex' Vorlieben.)")
         nutzer[-1]["content"] += f"\n\n(Systeminfo, nur nennen wenn danach gefragt: Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}.)"
+    if befehl and nachrichten[-1] is nutzer[-1] and (WER_BIN_ICH.search(text) or ANLERNEN.match(text) or STIMME_VERGESSEN.match(text)):
+        m = re.search(r"genau diesem Satz: (.+)$", befehl, re.S)
+        satz = m.group(1).strip() if m else befehl
+        nutzer[-1]["content"] = f"(Anweisung vom System, nicht von Alex) Sag genau diesen Satz und sonst nichts: {satz}"
+        anfrage.pop("tools", None)
     return anfrage
 
 
@@ -650,7 +985,20 @@ class Vermittler(BaseHTTPRequestHandler):
         self.weiterleiten(None)
 
     def do_POST(self):
-        self.weiterleiten(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        inhalt = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/sprecher":
+            if self.client_address[0] not in STIMM_LIEFERANT:
+                self.send_error(403, "Nicht erlaubt")
+                return
+            try:
+                stimme_melden(json.loads(inhalt))
+                self.send_response(204)
+                self.end_headers()
+            except Exception as fehler:
+                print(f"Stimm-Meldung fehlerhaft: {fehler}", flush=True)
+                self.send_error(400, "Fehlerhaft")
+            return
+        self.weiterleiten(inhalt)
 
     def weiterleiten(self, inhalt):
         if self.client_address[0] not in ERLAUBT:

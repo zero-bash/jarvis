@@ -33,6 +33,8 @@ is planned and will be published here.
 | `proxy/` | `gedaechtnis_proxy.py` – sits between Home Assistant and Ollama. Retrieves fitting memories, learns new personal facts (with a strict filter), handles conversation mode, music and front-door requests, internet search fallback via SearXNG. `jarvis.py` – small CLI to add/search memories. |
 | `database/` | `docker-compose.yml` for PostgreSQL with pgvector and `schema.sql` (structure only, no data). |
 | `homeassistant/` | Kitchen timer with room choice, Spotify "music on", doorbell announcement, "show me the front door" voice command, helper scripts for the LLM. |
+| `ohr/` | The "ear": `ohr.py` sits in front of Whisper (Wyoming protocol), computes a voice fingerprint per utterance and reports it to the proxy. `ohr.service` is an example unit. |
+| `evaluation/` | With/without-memory comparison test: `vergleichstest.py` asks the same questions twice (same model, same rules, only the memories differ), `bewertungsseite.py` builds a blind A/B rating page. Your own questions stay private; `fragen.beispiel.json` shows the format. |
 | `windows/` | `klingel_waechter.ps1` – opens the doorbell camera window in the foreground when someone rings (outbound polling only, no open port). `fertig_hook.ps1` – small sound hook. |
 
 Language of code comments and prompts: German (it is a German-speaking household). Contributions in English are welcome.
@@ -45,13 +47,17 @@ Language of code comments and prompts: German (it is a German-speaking household
 - "Musik an" – resumes the last Spotify playlist
 - Doorbell (Ring): spoken announcement on the PC, live camera window pops up, two-way talk from the PC
 - "Zeig mir die Haustür" opens the camera window, also in the middle of a conversation
+- **Advisor mode**: for a problem ("my tomatoes don't grow") Jarvis first asks the right follow-up questions, remembers the answers and only then gives advice
+- **The ear – speaker recognition**: a small local voice fingerprint (sherpa-onnx, WeSpeaker model) in front of Whisper. Jarvis knows who is speaking; guests and other household members never get the owner's private memories. Training by voice ("Lerne meine Stimme"), "Wer bin ich?", "Vergiss meine Stimme". Voice fingerprints never leave the house.
+- Dates and years are converted to spoken words by fixed rules (not by the LLM), so the voice reads them correctly
 
 ## What still stumbles
 
 - The small local model sometimes misunderstands, invents things or answers too long
 - Home Assistant skips fixed sentence triggers in conversation mode – the proxy works around that with its own detection
 - Memory quality depends on the filter; some clean-up is still manual
-- No proper evaluation yet (see research question)
+- The small model repeats stored facts well but is weak at **combining** them (odd suggestions)
+- First evaluation exists (see [evaluation/RESULTS.md](evaluation/RESULTS.md)), but with one user and 34 questions only
 
 ## Setup (short)
 
@@ -61,6 +67,7 @@ Language of code comments and prompts: German (it is a German-speaking household
 3. `homeassistant/`: merge the blocks into your configuration, replace entity IDs and every `CHANGE-ME` webhook ID
    with your own long random value.
 4. `windows/`: adjust addresses at the top of the scripts.
+5. `ohr/` (optional): on the machine running Whisper, `pip install sherpa-onnx numpy wyoming`, download `wespeaker_en_voxceleb_resnet34.onnx` from the sherpa-onnx speaker-recognition release, move Whisper to `127.0.0.1:10302`, start `ohr.py` on port 10300. The proxy creates its `stimmen` table itself.
 
 A detailed step-by-step guide will follow.
 

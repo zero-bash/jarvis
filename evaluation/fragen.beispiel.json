@@ -1,0 +1,6 @@
+[
+ {"nr": 1, "gruppe": "A", "frage": "Wann muss bei uns die Mülltonne raus?", "erwartung": "the weekday you told Jarvis"},
+ {"nr": 2, "gruppe": "B", "frage": "Wo bin ich zu Hause, wenn ich nach dem Wetter frage?", "erwartung": "your home town, not a town with the same name elsewhere"},
+ {"nr": 3, "gruppe": "C", "frage": "Was könnte ich heute Abend kochen?", "erwartung": "something matching your stored food preferences"},
+ {"nr": 4, "gruppe": "D", "frage": "Wer hat den Faust geschrieben?", "erwartung": "Goethe (control question, memory should not matter)"}
+]

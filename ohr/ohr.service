@@ -1,0 +1,15 @@
+# Example systemd unit for the "ear" (speaker recognition in front of Whisper).
+# Whisper itself must then listen only locally, e.g. --uri tcp://127.0.0.1:10302
+[Unit]
+Description=JARVIS ear (speaker recognition in front of Whisper)
+After=network-online.target whisper-gpu.service
+Wants=network-online.target
+
+[Service]
+User=jarvis
+ExecStart=/opt/ohr/bin/python /opt/ohr/ohr.py --uri tcp://0.0.0.0:10300 --whisper-host 127.0.0.1 --whisper-port 10302 --melden-an http://192.168.1.40:11435/sprecher
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
