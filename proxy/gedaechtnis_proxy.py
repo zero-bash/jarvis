@@ -23,6 +23,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 import jarvis  # noqa: E402  (nutzt .env, Datenbank und Ollama-Adresse von jarvis.py)
+import termine
 
 LAUSCHEN = ("0.0.0.0", 11435)
 ERLAUBT = {"127.0.0.1", os.environ.get("HA_IP", "192.168.1.10")}
@@ -512,7 +513,7 @@ JARVIS_ICH = ("Über dich selbst (Jarvis): Du bist Jarvis, der persönliche KI-A
 
 
 def ueber_nutzer(satz):
-    return ("Über Alex: " if re.match(r"\s*(du|dein\w*)\b", satz, re.I) else "") + satz
+    return ("Über Alex: " if re.search(r"\b(du|dein\w*|dich|dir)\b", satz, re.I) else "") + satz
 
 
 AUTO_QUELLE = "Automatisch gemerkt (Gespräch)"
@@ -701,7 +702,7 @@ STIMM_TABELLE = {"da": False}
 
 def stimm_name(name):
     name = name.strip().capitalize()
-    return "Alex" if name.lower() in ("alex",) else name
+    return "Alex" if name.lower() in ("alex", "alexander") else name
 
 
 def stimm_tabelle():
@@ -823,6 +824,114 @@ def stimm_befehl(text, wer):
     return None
 
 
+# Whisper erfindet bei Stille gern Abspann-Saetze aus Fernsehvideos: die werden verworfen
+HIRNGESPINST = re.compile(
+    r"untertitel\w*\s+(?:des|im\s+auftrag\s+des|von|vom|f(?:ü|ue)r\s+das)\s+(?:zdf|wdr|swr|ndr|br|ard|funk)"
+    r"|untertitel\w*\s+(?:von|im\s+auftrag)|amara\.org|copyright\s+(?:wdr|zdf|swr|ndr|ard)"
+    r"|vielen\s+dank\s+f(?:ü|ue)rs?\s+zu(?:schauen|sehen|h(?:ö|oe)ren)|danke\s+f(?:ü|ue)rs\s+zuschauen"
+    r"|abonniert?\s+(?:den|meinen|unseren)\s+kanal|swr\s*\d{4}|zdf\s*,?\s*(?:19|20)\d\d|\bwdr\s*,?\s*(?:19|20)\d\d",
+    re.I)
+GAST_SPERRE = 0.5  # unter dieser Stimm-Uebereinstimmung wird im Gespraechsmodus ohne Anrede nichts beantwortet
+JARVIS_ANFANG = re.compile(r"^\W*(?:hey\W+)?(?:jarvis|javis|java)\b", re.I)
+
+
+TEST = threading.local()  # Anfragen von 127.0.0.1 sind Claudes Tests: kein Gespraechsmodus, nichts mitschreiben oder merken
+TEST.an = False
+
+
+def verwerfen(daten):
+    """Gibt einen Grund zurueck, wenn die Eingabe still verworfen werden soll, sonst None."""
+    nachrichten = daten.get("messages") or []
+    if not nachrichten or nachrichten[-1].get("role") != "user" or not isinstance(nachrichten[-1].get("content"), str):
+        return None
+    text = nachrichten[-1]["content"].strip()
+    if HIRNGESPINST.search(text):
+        return f"Hirngespinst verworfen: '{text}'"
+    if JARVIS_ANFANG.search(text) or not gespraech():
+        return None
+    if time.time() - STIMME["zeit"] > STIMM_SEKUNDEN or STIMME["kurz"] or not STIMME["vektor"]:
+        return None
+    wer, wert = sprecher()
+    if wer == "Gast" and wert < GAST_SPERRE:
+        return f"Gast-Sperre ({wert:.2f}): '{text}'"
+    return None
+
+
+def leere_antwort(daten):
+    teil = {"model": daten.get("model", ""), "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "message": {"role": "assistant", "content": ""}, "done": True, "done_reason": "stop"}
+    return json.dumps(teil).encode() + (b"\n" if daten.get("stream", True) else b"")
+
+
+# --- Kalender: Liste selbst holen, Werkzeugpflicht beim Aendern, Flunker-Kontrolle ---
+TERMIN_KONTEXT = (r"(?:termin\w*|kalender|anruf\w*|verabredung|treffen|arzt\w*|zahnarzt|\buhr\b|\bmorgen\b|\bheute\b|"
+                  r"(?:ü|ue)bermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|\d{1,2}[:.]\d{2})")
+TERMIN_AENDERN = re.compile(r"(?=.*" + TERMIN_KONTEXT + r")(?:\b(?:trag\w*|eintrag\w*|notier\w*|absag\w*|streich\w*|"
+                            r"l(?:ö|oe)sch\w*|stornier\w*|austrag\w*)\b|\bsag\w*\b.{0,60}\bab\b)", re.I | re.S)
+TERMIN_FRAGE = re.compile(r"\b(?:termin\w*|kalender)\b|\bwas\s+(?:liegt|steht)\b.*\ban\b|"
+                          r"\b(?:habe|hab)\s+ich\b.*\b(?:vor|frei)\b", re.I | re.S)
+TERMIN_BEHAUPTUNG = re.compile(r"eingetragen|abgesagt|gel(?:ö|oe)scht|storniert|notiert|vermerkt|gestrichen|ausgetragen|"
+                               r"entfernt|im\s+kalender", re.I)
+
+
+LETZTER_TERMIN_SATZ = {"text": "", "zeit": 0.0}
+UHRZEIT_IM_SATZ = re.compile(r"\d{1,2}\s*[:.]\s*\d{2}|\d{1,2}\s*uhr|\buhr\b|\bhalb\s+\w+|\bviertel\b|\bmittags?\b|\babends?\b|\bnachmittags?\b|\bvormittags?\b|\bfr(?:ü|ue)h\b", re.I)
+ERINNERUNG_IM_SATZ = re.compile(r"\bvorher\b|\bvor\s+(?:dem|der)\b|\berinner\w*", re.I)
+
+
+def termin_daten_pruefen(daten):
+    """Nimmt dem Modell erfundene Uhrzeiten und Erinnerungen weg, wenn Alex keine genannt hat."""
+    if (daten.get("aktion") or "").lower() != "eintragen" or time.time() - LETZTER_TERMIN_SATZ["zeit"] > 120:
+        return daten
+    satz = LETZTER_TERMIN_SATZ["text"]
+    if re.search(r"geburtstag|j(?:ä|ae)hrlich|jedes\s+jahr|jahrestag|hochzeitstag", satz, re.I):
+        daten["jaehrlich"] = True
+    if daten.get("uhrzeit") and not UHRZEIT_IM_SATZ.search(satz):
+        print(f"Kalender: erfundene Uhrzeit {daten.get('uhrzeit')} verworfen, ganztaegig", flush=True)
+        daten["uhrzeit"] = ""
+    if daten.get("erinnerung_minuten") and not ERINNERUNG_IM_SATZ.search(satz):
+        print(f"Kalender: erfundene Vorab-Erinnerung {daten.get('erinnerung_minuten')} verworfen", flush=True)
+        daten["erinnerung_minuten"] = 0
+    return daten
+
+
+def kalender_vorbereiten(daten):
+    """Gibt True zurueck, wenn Jarvis einen Termin aendern soll (dann folgt die Flunker-Kontrolle)."""
+    nachrichten = daten.get("messages") or []
+    if not nachrichten or nachrichten[-1].get("role") != "user" or not isinstance(nachrichten[-1].get("content"), str):
+        return False
+    text = nachrichten[-1]["content"].strip()
+    if TERMIN_AENDERN.search(text):
+        LETZTER_TERMIN_SATZ.update(text=text, zeit=time.time())
+        nachrichten[-1]["content"] += (
+            "\n\n(Kalender-Regel: Hier geht es um einen Termin. Rufe dafuer UNBEDINGT das passende Werkzeug auf: "
+            "Jarvis Termin eintragen oder Jarvis Termin absagen. Behaupte nie, etwas eingetragen oder abgesagt zu haben, "
+            "ohne das Werkzeug aufgerufen zu haben. Uebernimm Details (zum Beispiel wessen Geburtstag) vollstaendig in den Titel. Hat Alex keine Uhrzeit genannt, lass die Uhrzeit leer (ganztaegig), erfinde nie eine. "
+            "Gib danach kurz den Text wieder, den das Werkzeug liefert.)")
+        print(f"Kalender: Aenderung erkannt: '{text}'", flush=True)
+        return True
+    if TERMIN_FRAGE.search(text):
+        wer, _ = sprecher()
+        if streamer() or wer not in (None, "Alex"):
+            nachrichten[-1]["content"] += "\n\n(Kalender: Termine sind privat. Sag freundlich, dass nur Alex seine Termine abfragen kann.)"
+            print(f"Kalender gesperrt (Sprecher {wer})", flush=True)
+            return False
+        zeitraum = termine.zeitraum_aus_satz(text)
+        ergebnis = termine.befehl({"aktion": "liste", "zeitraum": zeitraum})
+        nachrichten[-1]["content"] += (
+            f"\n\n(Kalender-Auszug, verbindlich und vollstaendig: {ergebnis['text']} "
+            "Gib genau diese Termine wieder, nichts weglassen, nichts hinzufuegen, nichts erfinden. "
+            "Ruf dafuer kein Werkzeug auf.)")
+        daten["tools"] = [w for w in (daten.get("tools") or []) if "termine_abfragen" not in json.dumps(w)]
+    return False
+
+
+def fertige_antwort(daten, text):
+    teil = {"model": daten.get("model", ""), "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "message": {"role": "assistant", "content": text}, "done": True, "done_reason": "stop"}
+    return json.dumps(teil, ensure_ascii=False).encode() + (b"\n" if daten.get("stream", True) else b"")
+
+
 def anreichern(anfrage):
     nachrichten = anfrage.get("messages") or []
     letzte = max((i for i, n in enumerate(nachrichten) if n.get("role") == "user"), default=None)
@@ -871,12 +980,15 @@ def anreichern(anfrage):
     if befehl is None:
         befehl = verwalten(text) if nachrichten[-1] is nutzer[-1] else None
     if nachrichten[-1] is nutzer[-1]:
-        mitschreiben(text)
-        if rat_thema and not rat_neu and not befehl and len(text.split()) >= 3 and "?" not in text and wer != "Gast":
+        if not TEST.an:
+            mitschreiben(text)
+        if TEST.an:
+            pass
+        elif rat_thema and not rat_neu and not befehl and len(text.split()) >= 3 and "?" not in text and wer != "Gast":
             threading.Thread(target=ratgeber_merken, args=(rat_thema, text, wer if fremd else None), daemon=True).start()
         elif not rat_thema and not befehl and not fremd and auto_kandidat(text):
             threading.Thread(target=auto_merken, args=(text,), daemon=True).start()
-        if not (GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text)):
+        if not (GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text)) and not TEST.an:
             gespraech_wach()
     merke = MERK_MUSTER.match(text)
     if befehl:
@@ -907,11 +1019,14 @@ def anreichern(anfrage):
         if naehe:
             print(f"An Frage gehaengt: {[t[0] for t in naehe]}", flush=True)
         if passend:
-            zeilen = "\n".join(f"- [{art}, Quelle: {quelle}, {datum:%d.%m.%Y}] {inhalt}"
+            zeilen = "\n".join(f"- [{art}, Quelle: {quelle}, {datum:%d.%m.%Y}] "
+                               + ("Über Alex: " if re.search(r"\b(du|dein\w*|dich|dir)\b", inhalt, re.I) else "") + inhalt
                                for _, inhalt, art, quelle, datum, _ in passend)
             hinweis = ("Erinnerungen aus deinem Gedächtnis, die zur Frage passen könnten. "
                        "Nutze eine Erinnerung nur, wenn sie genau die gestellte Frage beantwortet. Passt nur der Ort oder ein Stichwort, ignoriere sie. Unterscheide Tatsachen, Vermutungen und "
-                       "Schlussfolgerungen und erfinde nichts dazu:\n" + zeilen)
+                       "Schlussfolgerungen und erfinde nichts dazu. Die Erinnerungen sind an Alex gerichtet: du, dein und deine "
+                       "meinen darin Alex, nicht dich. Sprich über Alex' Dinge, Firma und Produkte deshalb immer in der Du-Form, "
+                       "also dein Produkt oder deine Firma, nie mein Produkt oder meine Firma:\n" + zeilen)
             print(f"Erinnerungen benutzt: {[t[0] for t in passend]}", flush=True)
     if rat_thema and not befehl:
         hinweis = RATGEBER_HINWEIS.format(thema=rat_thema) + ("\n\n" + hinweis if hinweis else "")
@@ -941,7 +1056,7 @@ def anreichern(anfrage):
         hinweis = (hinweis + "\n\n" if hinweis else "") + ("STREAMER-MODUS IST AN: Alex streamt gerade, Fremde hoeren mit. "
                    "Nenne nie Alex' echten Namen, Wohnort, Firma, Familie oder Haus, auch nicht auf Nachfrage. "
                    "Fragt jemand danach, sag freundlich, dass das privat ist. Sprich Alex nur als Alex an.")
-    hinweis = (hinweis + "\n\n" if hinweis else "") + f"Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}. Diese Uhrzeit ist aktueller als jede frühere Zeitangabe im Gespräch.\n\n" + CHARAKTER + "Du selbst bist eine KI ohne Körper: Du isst und trinkst nichts, und Vorlieben, Gewohnheiten und Erlebnisse aus dem Gedächtnis gehören Alex, nicht dir. Antworte immer auf Deutsch, auch wenn Gerätenamen, Werkzeuge oder Suchergebnisse englisch sind. Deine Antwort wird laut vorgelesen: Schreibe keine Einheitenzeichen, sondern die Einheit als Wort, also Grad statt °C (Temperaturen auf ganze Grad runden) und Prozent statt %. Wetterwerte nennst du nur, wenn sie dir in dieser Runde ein Werkzeug oder eine Internetsuche geliefert hat, sonst sag ehrlich, dass du sie gerade nicht hast. Sprich wie ein Mensch im Gespräch: kurze, natürliche Sätze, keine Listen, Sternchen oder Klammern, nicht steif oder förmlich. Halte dich kurz, meist ein bis drei Sätze, außer Alex möchte ausdrücklich mehr oder einen Rückblick. Schreibe Datumsangaben und Jahreszahlen als Ziffern, genau so wie sie in den Erinnerungen stehen, zum Beispiel 3. März 1990, und verändere keine Ziffer. Schreibe Wörter wie technikaffin mit Bindestrich, also Technik-affin. Wenn Alex etwas erneut fragt, antworte wieder vollständig und verweise nie auf frühere Antworten. Behaupte nie, du hättest im Internet nachgesehen oder etwas überprüft, wenn dir in dieser Runde keine Suchergebnisse vorliegen. Sage nur dann, etwas stehe in deinem Gedächtnis oder deinen Erinnerungen, wenn es oben ausdrücklich als Erinnerung oder Wissen über Alex steht; Allgemeinwissen wie Geografie, Geschichte oder Naturwissenschaft beantwortest du einfach, ohne Quelle."
+    hinweis = (hinweis + "\n\n" if hinweis else "") + f"Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}. Diese Uhrzeit ist aktueller als jede frühere Zeitangabe im Gespräch.\n\n" + CHARAKTER + "Du selbst bist eine KI ohne Körper: Du isst und trinkst nichts, und Vorlieben, Gewohnheiten und Erlebnisse aus dem Gedächtnis gehören Alex, nicht dir. Du hast keine eigenen Erlebnisse: Sag nie, du hättest etwas gesehen, gehört, gelesen, erlebt oder jemanden im Auge, auch nicht Alex' Katze; Erinnerungen über Alex sind Alex' Erlebnisse. Sprich Alex immer mit du an, nie mit Sie. Antworte immer auf Deutsch, auch wenn Gerätenamen, Werkzeuge oder Suchergebnisse englisch sind. Deine Antwort wird laut vorgelesen: Schreibe keine Einheitenzeichen, sondern die Einheit als Wort, also Grad statt °C (Temperaturen auf ganze Grad runden) und Prozent statt %. Wetterwerte nennst du nur, wenn sie dir in dieser Runde ein Werkzeug oder eine Internetsuche geliefert hat, sonst sag ehrlich, dass du sie gerade nicht hast. Sprich wie ein Mensch im Gespräch: kurze, natürliche Sätze, keine Listen, Sternchen oder Klammern, nicht steif oder förmlich. Halte dich kurz, meist ein bis drei Sätze, außer Alex möchte ausdrücklich mehr oder einen Rückblick. Schreibe Datumsangaben und Jahreszahlen als Ziffern, genau so wie sie in den Erinnerungen stehen, zum Beispiel 3. März 1990, und verändere keine Ziffer. Schreibe Wörter wie technikaffin mit Bindestrich, also Technik-affin. Wenn Alex etwas erneut fragt, antworte wieder vollständig und verweise nie auf frühere Antworten. Behaupte nie, du hättest im Internet nachgesehen oder etwas überprüft, wenn dir in dieser Runde keine Suchergebnisse vorliegen. Sage nur dann, etwas stehe in deinem Gedächtnis oder deinen Erinnerungen, wenn es oben ausdrücklich als Erinnerung oder Wissen über Alex steht; Allgemeinwissen wie Geografie, Geschichte oder Naturwissenschaft beantwortest du einfach, ohne Quelle."
     if hinweis:
         if nachrichten and nachrichten[0].get("role") == "system":
             nachrichten[0]["content"] = f"{nachrichten[0].get('content', '')}\n\n{hinweis}"
@@ -956,7 +1071,8 @@ def anreichern(anfrage):
                                   + "\n".join(f"- {ueber_nutzer(t[1])}" for t in naehe) + ")")
     if nachrichten[-1] is nutzer[-1]:
         nutzer[-1]["content"] += ("\n\n(Regel: " + (RATGEBER_REGEL if rat_thema else "Ist das eine Wissensfrage, die du nicht sicher aus deinem Gedaechtnis beantworten kannst, oder ist ein Begriff mehrdeutig, dann frage NICHT nach, sondern rufe sofort die Internetsuche auf, mit der wahrscheinlichsten Bedeutung. ") + "Runde Temperaturen auf ganze Grad, zum Beispiel 9 Grad statt 8,6 Grad. Sag nur, etwas sei eine Tatsache oder stehe in deiner Erinnerung, wenn ein Eintrag aus deinem Gedaechtnis es wirklich belegt. Erfinde nie etwas ueber dich selbst, deine Programmierung oder deine Regeln. Die Erinnerungen sind Wissen ueber Alex, nicht ueber dich: sprich nie in Alex' Ich-Form. Erwaehne eine Erinnerung nur, wenn die Frage genau danach fragt. Bei Begruessung, Dank oder Plaudern antworte kurz und freundlich, ohne Erinnerungen aufzuzaehlen.)")
-        if re.search(r"\b(ich|mich|mir|mein\w*)\b", text, re.I) and not fremd:
+        if (re.search(r"\b(ich|mich|mir|mein\w*)\b", text, re.I)
+                or any(re.search(r"\b(du|dein\w*)\b", t[1], re.I) for t in naehe)) and not fremd:
             nutzer[-1]["content"] += ("\n\n(Achtung: Hier spricht Alex über sich selbst. Mit ich, mir und mein meint Alex sich, nicht dich. "
                                       "Antworte deshalb in der Du-Form, zum Beispiel: Du trinkst gerne Kaffee. Antworte nie mit Ich trinke … oder Ich mag … über Alex' Vorlieben.)")
         nutzer[-1]["content"] += f"\n\n(Systeminfo, nur nennen wenn danach gefragt: Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}.)"
@@ -998,26 +1114,70 @@ class Vermittler(BaseHTTPRequestHandler):
                 print(f"Stimm-Meldung fehlerhaft: {fehler}", flush=True)
                 self.send_error(400, "Fehlerhaft")
             return
+        if self.path == "/termin":
+            if self.client_address[0] not in ERLAUBT:
+                self.send_error(403, "Nicht erlaubt")
+                return
+            try:
+                daten = json.loads(inhalt or b"{}")
+                wer, wert = sprecher()
+                if streamer() or wer not in (None, "Alex"):
+                    print(f"Termine gesperrt (Sprecher {wer}, Streamer {streamer()})", flush=True)
+                    ergebnis = {"ok": False, "text": "Termine sind privat. Sag freundlich, dass nur Alex seine Termine verwalten und abfragen kann."}
+                else:
+                    ergebnis = termine.befehl(termin_daten_pruefen(daten))
+            except Exception as fehler:
+                print(f"Termin-Anfrage fehlerhaft: {fehler}", flush=True)
+                ergebnis = {"ok": False, "text": "Beim Kalender ist ein Fehler aufgetreten."}
+            roh = json.dumps(ergebnis, ensure_ascii=False).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
+            return
         self.weiterleiten(inhalt)
 
     def weiterleiten(self, inhalt):
         if self.client_address[0] not in ERLAUBT:
             self.send_error(403, "Nicht erlaubt")
             return
+        TEST.an = self.client_address[0] == "127.0.0.1"
         fund = None
         zwang = None
         daten = None
+        aendern = False
         if self.path.startswith("/api/chat") and inhalt:
             try:
                 daten = json.loads(inhalt)
+                grund = verwerfen(daten)
+                if grund:
+                    print(grund, flush=True)
+                    roh = leere_antwort(daten)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson" if daten.get("stream", True) else "application/json")
+                    self.send_header("Content-Length", str(len(roh)))
+                    self.end_headers()
+                    self.wfile.write(roh)
+                    self.wfile.flush()
+                    return
+                aendern = kalender_vorbereiten(daten)
                 fund = internetfrage(daten)
-                zwang = zwangsfrage(daten)
+                zwang = None if aendern else zwangsfrage(daten)
                 inhalt = json.dumps(anreichern(daten)).encode()
             except Exception as fehler:
                 print(f"Gedaechtnis uebersprungen: {fehler}", flush=True)
         antwort = requests.request(
             self.command, jarvis.OLLAMA_URL + self.path, data=inhalt, stream=True, timeout=300,
             headers={"Content-Type": self.headers.get("Content-Type", "application/json")})
+        if aendern and antwort.status_code == 200:
+            roh = antwort.content
+            text, werkzeug = antwort_lesen(roh)
+            if not werkzeug and TERMIN_BEHAUPTUNG.search(text):
+                print(f"Kalender-Flunkern abgefangen: '{text[:120]}'", flush=True)
+                roh = fertige_antwort(daten, "Das hat nicht geklappt, sag es bitte noch mal.")
+            self.senden(antwort.status_code, antwort.headers, [roh], None)
+            return
         if zwang and antwort.status_code == 200:
             roh = antwort.content
             text, werkzeug = antwort_lesen(roh)
@@ -1065,6 +1225,7 @@ class Vermittler(BaseHTTPRequestHandler):
                 print(f"Internetfund nicht gemerkt: {fehler}", flush=True)
 
 if __name__ == "__main__":
+    termine.starten()
     print(f"JARVIS Gedächtnis-Proxy lauscht auf Port {LAUSCHEN[1]}, "
           f"leitet weiter an {jarvis.OLLAMA_URL}", flush=True)
     ThreadingHTTPServer(LAUSCHEN, Vermittler).serve_forever()

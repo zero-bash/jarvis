@@ -30,12 +30,13 @@ is planned and will be published here.
 
 | Folder | What it is |
 |---|---|
-| `proxy/` | `gedaechtnis_proxy.py` – sits between Home Assistant and Ollama. Retrieves fitting memories, learns new personal facts (with a strict filter), handles conversation mode, music and front-door requests, internet search fallback via SearXNG. `jarvis.py` – small CLI to add/search memories. |
+| `proxy/` | `termine.py` – local calendar with spoken reminders. `gedaechtnis_proxy.py` – sits between Home Assistant and Ollama. Retrieves fitting memories, learns new personal facts (with a strict filter), handles conversation mode, music and front-door requests, internet search fallback via SearXNG. `jarvis.py` – small CLI to add/search memories. |
 | `database/` | `docker-compose.yml` for PostgreSQL with pgvector and `schema.sql` (structure only, no data). |
 | `homeassistant/` | Kitchen timer with room choice, Spotify "music on", doorbell announcement, "show me the front door" voice command, helper scripts for the LLM. |
 | `ohr/` | The "ear": `ohr.py` sits in front of Whisper (Wyoming protocol), computes a voice fingerprint per utterance and reports it to the proxy. `ohr.service` is an example unit. |
 | `evaluation/` | With/without-memory comparison test: `vergleichstest.py` asks the same questions twice (same model, same rules, only the memories differ), `bewertungsseite.py` builds a blind A/B rating page. Your own questions stay private; `fragen.beispiel.json` shows the format. |
 | `windows/` | `klingel_waechter.ps1` – opens the doorbell camera window in the foreground when someone rings (outbound polling only, no open port). `fertig_hook.ps1` – small sound hook. |
+| `pruefung/` | `jarvis-check` – morning check of all parts with ✅/❌, `jarvis-check-melden` – sends the summary to Home Assistant for an announcement, `update-stand` – records pending updates daily (installs nothing). |
 
 Language of code comments and prompts: German (it is a German-speaking household). Contributions in English are welcome.
 
@@ -69,7 +70,7 @@ Language of code comments and prompts: German (it is a German-speaking household
 4. `windows/`: adjust addresses at the top of the scripts.
 5. `ohr/` (optional): on the machine running Whisper, `pip install sherpa-onnx numpy wyoming`, download `wespeaker_en_voxceleb_resnet34.onnx` from the sherpa-onnx speaker-recognition release, move Whisper to `127.0.0.1:10302`, start `ohr.py` on port 10300. The proxy creates its `stimmen` table itself.
 
-A detailed step-by-step guide will follow.
+The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md).
 
 ## Join in
 
@@ -79,8 +80,9 @@ memory design (linking, forgetting, contradictions), evaluation methods, and bet
 ## Thanks
 
 Home Assistant · Ollama · pgvector · Whisper · openWakeWord · SearXNG ·
-[voice-satellite-card](https://github.com/jxlarrea) by jxlarrea · [Ring View](https://github.com/thomasgregg/ring-view) by thomasgregg ·
-openwakeword-trainer by lgpearson1771 · pocket-tts-german-wyoming by marco-taylor · chiabre ·
+[voice-satellite-card](https://github.com/jxlarrea/voice-satellite-card-integration) by jxlarrea · [Ring View](https://github.com/thomasgregg/ring-view) by thomasgregg ·
+openwakeword-trainer by lgpearson1771 · pocket-tts-german-wyoming by marco-taylor ·
+[chiabre](https://github.com/chiabre) (Luca Chiabrera) for inspiration (a similar Proxmox / RTX 3060 / qwen3:4b setup in the Home Assistant forum) and [wyoming-onnx-asr](https://github.com/chiabre/wyoming-onnx-asr) (MIT), tested in an early phase ·
 MUSAN corpus (CC BY 4.0) · and the research projects that inspired the memory design: MemGPT/Letta, Mem0, Zep/Graphiti, A-MEM, HippoRAG.
 
 ## License

@@ -1,0 +1,97 @@
+# Jarvis-Kalender: Werkzeuge fuer Assist (in scripts.yaml einfuegen und fuer Assist freigeben)
+jarvis_termin_eintragen:
+  alias: Jarvis Termin eintragen
+  description: Traegt einen Termin in Alex' Kalender ein. Immer benutzen, wenn Alex einen Termin, eine Verabredung, einen Anruf oder eine Erinnerung zu einer bestimmten Zeit eintragen moechte, zum Beispiel "Trag mir morgen um 7:30 einen Anruf ein". Danach nur den Antworttext des Werkzeugs kurz wiedergeben, nichts erfinden.
+  mode: parallel
+  fields:
+    titel:
+      name: Titel
+      description: Worum es geht, kurz, zum Beispiel Anruf bei Oma oder Zahnarzt
+      required: true
+      selector:
+        text: {}
+    datum:
+      name: Datum
+      description: Der Tag, genau wie Alex ihn sagt oder als JJJJ-MM-TT, zum Beispiel heute, morgen, uebermorgen, Freitag, naechsten Montag, 24.12. oder 2026-12-24
+      required: true
+      selector:
+        text: {}
+    uhrzeit:
+      name: Uhrzeit
+      description: Uhrzeit als HH:MM im 24-Stunden-Format, zum Beispiel 07:30 oder 19:15. Leer lassen fuer ganztaegige Termine.
+      required: false
+      selector:
+        text: {}
+    erinnerung_minuten:
+      name: Erinnerung Minuten vorher
+      description: Wie viele Minuten vor dem Termin Jarvis am PC erinnern soll. Ohne Angabe 0, also genau zur Terminzeit.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1440
+  sequence:
+    - action: rest_command.jarvis_termin
+      data:
+        daten: "{{ {'aktion': 'eintragen', 'titel': titel, 'datum': datum, 'uhrzeit': uhrzeit | default(''), 'erinnerung_minuten': erinnerung_minuten | default(0)} }}"
+      response_variable: ergebnis
+    - variables:
+        antwort: "{{ {'text': ergebnis.content.text if ergebnis.content is mapping else 'Der Kalender ist gerade nicht erreichbar.'} }}"
+    - stop: Fertig
+      response_variable: antwort
+
+jarvis_termine_abfragen:
+  alias: Jarvis Termine abfragen
+  description: Liest Alex' eingetragene Termine vor. Immer benutzen, wenn Alex fragt, was heute, morgen, diese Woche oder an einem Tag ansteht, zum Beispiel "Was liegt heute an?" oder "Habe ich Freitag einen Termin?". Nur den Antworttext des Werkzeugs wiedergeben, niemals Termine erfinden.
+  mode: parallel
+  fields:
+    zeitraum:
+      name: Zeitraum
+      description: heute, morgen, woche (die naechsten sieben Tage), naechste woche, demnaechst (30 Tage), ein Wochentag oder ein Datum wie 24.12.
+      required: false
+      selector:
+        text: {}
+  sequence:
+    - action: rest_command.jarvis_termin
+      data:
+        daten: "{{ {'aktion': 'liste', 'zeitraum': zeitraum | default('heute')} }}"
+      response_variable: ergebnis
+    - variables:
+        antwort: "{{ {'text': ergebnis.content.text if ergebnis.content is mapping else 'Der Kalender ist gerade nicht erreichbar.'} }}"
+    - stop: Fertig
+      response_variable: antwort
+
+jarvis_termin_absagen:
+  alias: Jarvis Termin absagen
+  description: Sagt einen eingetragenen Termin von Alex ab (er wird abgeschaltet). Benutzen, wenn Alex einen Termin loeschen, absagen oder austragen moechte. Wenn das Werkzeug mehrere Treffer meldet, nachfragen welcher gemeint ist.
+  mode: parallel
+  fields:
+    titel:
+      name: Titel
+      description: Ein Stichwort aus dem Termin, zum Beispiel Zahnarzt
+      required: false
+      selector:
+        text: {}
+    datum:
+      name: Datum
+      description: Der Tag des Termins, zum Beispiel morgen, Freitag oder 24.12.
+      required: false
+      selector:
+        text: {}
+    uhrzeit:
+      name: Uhrzeit
+      description: Uhrzeit als HH:MM, falls bekannt
+      required: false
+      selector:
+        text: {}
+  sequence:
+    - action: rest_command.jarvis_termin
+      data:
+        daten: "{{ {'aktion': 'abschalten', 'titel': titel | default(''), 'datum': datum | default(''), 'uhrzeit': uhrzeit | default('')} }}"
+      response_variable: ergebnis
+    - variables:
+        antwort: "{{ {'text': ergebnis.content.text if ergebnis.content is mapping else 'Der Kalender ist gerade nicht erreichbar.'} }}"
+    - stop: Fertig
+      response_variable: antwort
+
+

@@ -1,0 +1,28 @@
+# Jarvis-Kalender als Home-Assistant-Paket (packages/jarvis_kalender.yaml)
+# Der Gedaechtnis-Proxy fuehrt den Kalender; HA leitet nur weiter und sagt Erinnerungen am PC-Satelliten an.
+rest_command:
+  jarvis_termin:
+    url: "http://192.168.1.40:11435/termin"
+    method: POST
+    content_type: "application/json"
+    payload: "{{ daten | to_json }}"
+    timeout: 20
+
+automation:
+  - id: jarvis_terminansage
+    alias: Jarvis Termin-Erinnerung (Ansage PC)
+    mode: queued
+    trigger:
+      - platform: webhook
+        webhook_id: CHANGE-ME-ansage
+        allowed_methods:
+          - POST
+        local_only: true
+    action:
+      - action: assist_satellite.announce
+        target:
+          entity_id: assist_satellite.pc_alex
+        data:
+          message: "{{ trigger.json.text }}"
+          preannounce: true
+

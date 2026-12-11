@@ -1,0 +1,11 @@
+#!/bin/bash
+# update-stand - einmal taeglich: Paketlisten holen und offene Updates notieren (installiert NICHTS)
+D=/var/lib/update-stand; mkdir -p "$D"
+apt-get update -qq >/dev/null 2>&1 || { echo "apt-get update fehlgeschlagen" >&2; exit 1; }
+apt list --upgradable 2>/dev/null | tail -n +2 > "$D/liste.tmp" && mv "$D/liste.tmp" "$D/liste"
+date +%s > "$D/stand"
+if grep -q -- "-security" "$D/liste"; then
+  [ -s "$D/sicherheit-seit" ] || date +%s > "$D/sicherheit-seit"
+else
+  : > "$D/sicherheit-seit"
+fi

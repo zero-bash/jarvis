@@ -1,0 +1,86 @@
+# Beispiel: Zeitschaltuhr fuer Cloud-Steckdosen (z. B. Tuya) mit Wiederholung.
+# Manche Clouds lehnen Befehle genau zur vollen Stunde ab; daher ein paar Sekunden Versatz und bis zu 4 Versuche.
+automation:
+  - id: kuechenlampe_zeitschaltuhr
+    alias: Kuechenlampe Zeitschaltuhr
+    trigger:
+      - platform: time
+        at: "06:00:17"
+        id: an
+      - platform: time
+        at: "00:00:17"
+        id: aus
+    variables:
+      ziel: "{{ 'on' if trigger.id == 'an' else 'off' }}"
+    action:
+      # Tuya-Cloud lehnt Befehle manchmal ab: bis zu 4 Versuche, je 30 s warten und pruefen
+      - repeat:
+          sequence:
+            - action: "switch.turn_{{ ziel }}"
+              target:
+                entity_id: switch.kueche_steckdose
+              continue_on_error: true
+            - wait_template: "{{ is_state('switch.kueche_steckdose', ziel) }}"
+              timeout: 30
+              continue_on_timeout: true
+          until: "{{ is_state('switch.kueche_steckdose', ziel) or repeat.index >= 4 }}"
+
+  - id: zeitschaltuhr_nachholen
+    alias: Zeitschaltuhr nachholen
+    mode: queued
+    trigger:
+      - platform: state
+        entity_id: switch.kueche_steckdose
+        from: unavailable
+        id: kueche
+      - platform: state
+        entity_id: switch.wohnzimmer_baum_steckdose
+        from: unavailable
+        id: baum
+      - platform: state
+        entity_id:
+          - light.schreibtisch_licht
+          - light.schreibtisch_licht
+        from: unavailable
+        id: licht
+      - platform: homeassistant
+        event: start
+        id: start
+    action:
+      - delay: 15
+      - if: "{{ trigger.id in ['kueche','start'] }}"
+        then:
+          - variables:
+              ziel: "{{ 'on' if now().hour >= 6 else 'off' }}"
+          # Tuya-Cloud lehnt Befehle manchmal ab: bis zu 4 Versuche, je 30 s warten und pruefen
+          - repeat:
+              sequence:
+                - action: "switch.turn_{{ ziel }}"
+                  target:
+                    entity_id: switch.kueche_steckdose
+                  continue_on_error: true
+                - wait_template: "{{ is_state('switch.kueche_steckdose', ziel) }}"
+                  timeout: 30
+                  continue_on_timeout: true
+              until: "{{ is_state('switch.kueche_steckdose', ziel) or repeat.index >= 4 }}"
+      - if: "{{ trigger.id in ['baum','start'] }}"
+        then:
+          - variables:
+              ziel: "{{ 'on' if 14 <= now().hour < 22 else 'off' }}"
+          # Tuya-Cloud lehnt Befehle manchmal ab: bis zu 4 Versuche, je 30 s warten und pruefen
+          - repeat:
+              sequence:
+                - action: "switch.turn_{{ ziel }}"
+                  target:
+                    entity_id: switch.wohnzimmer_baum_steckdose
+                  continue_on_error: true
+                - wait_template: "{{ is_state('switch.wohnzimmer_baum_steckdose', ziel) }}"
+                  timeout: 30
+                  continue_on_timeout: true
+              until: "{{ is_state('switch.wohnzimmer_baum_steckdose', ziel) or repeat.index >= 4 }}"
+      - if: "{{ trigger.id in ['licht','start'] }}"
+        then:
+          - action: "light.turn_{{ 'on' if now().hour >= 6 else 'off' }}"
+            target:
+              entity_id: light.beleuchtung
+

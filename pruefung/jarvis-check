@@ -1,0 +1,166 @@
+#!/bin/bash
+# jarvis-check - Morgencheck fuer das JARVIS-System (laeuft auf pve als root)
+OK=0; FEHL=0
+gut(){ echo "  ✅ $1"; OK=$((OK+1)); }
+schlecht(){ echo "  ❌ $1"; FEHL=$((FEHL+1)); }
+pruef(){ if eval "$2" >/dev/null 2>&1; then gut "$1"; else schlecht "$1"; fi; }
+zaehl(){ echo "$1"; OK=$((OK+$(grep -c '✅' <<<"$1"))); FEHL=$((FEHL+$(grep -c '❌' <<<"$1"))); }
+platte(){ p=$(echo "$2" | tr -dc 0-9); [ -n "$p" ] && [ "$p" -lt 85 ] && gut "Platte $1: $p %" || schlecht "Platte $1: ${p:-?} %"; }
+
+echo "=== JARVIS-Check $(date '+%d.%m.%Y %H:%M') ==="
+
+echo "[Proxmox pve .148]"
+for v in 100 101 102 103; do
+  s=$(qm status $v 2>/dev/null | awk '{print $2}'); n=$(qm config $v 2>/dev/null | awk '/^name:/{print $2}')
+  [ "$s" = running ] && gut "VM $v $n laeuft" || schlecht "VM $v $n: ${s:-fehlt}"
+done
+d=$(lvs --noheadings -o data_percent pve/data 2>/dev/null | tr -d ' ')
+[ -n "$d" ] && { [ "${d%.*}" -lt 80 ] && gut "Thin-Pool: $d %" || schlecht "Thin-Pool fast voll: $d %"; }
+platte pve "$(df --output=pcent / | tail -1)"
+f=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
+[ -z "$f" ] && gut "keine fehlerhaften Dienste" || schlecht "fehlerhafte Dienste: $f"
+
+D=/var/lib/update-stand
+if [ -s "$D/stand" ]; then
+  n=$(grep -c . "$D/liste"); s=$(grep -c -- "-security" "$D/liste")
+  st=$(( ($(date +%s) - $(cat "$D/stand")) / 3600 ))
+  [ "$st" -lt 48 ] || schlecht "Update-Pruefung veraltet (vor $st Std., update-stand.timer)"
+  if [ "$s" -gt 0 ] && [ -s "$D/sicherheit-seit" ]; then
+    tg=$(( ($(date +%s) - $(cat "$D/sicherheit-seit")) / 86400 ))
+    [ "$tg" -lt 7 ] && gut "Updates: $n offen, davon $s Sicherheit (seit $tg Tagen)" || schlecht "Sicherheitsupdates seit $tg Tagen offen: $n Updates, davon $s Sicherheit"
+  else
+    gut "Updates: $n offen, keine Sicherheitsupdates"
+  fi
+else schlecht "Update-Stand fehlt (update-stand nie gelaufen)"; fi
+k=$(ls /boot/vmlinuz-*-pve 2>/dev/null | sed 's#.*/vmlinuz-##' | sort -V | tail -1)
+if [ -e /var/run/reboot-required ] || { [ -n "$k" ] && [ "$k" != "$(uname -r)" ]; }; then
+  schlecht "Neustart von Proxmox ausstehend (laeuft $(uname -r), installiert ${k:-?})"
+else gut "Kernel aktuell ($(uname -r))"; fi
+
+echo "[Netz]"
+pruef "Router (.1)" "ping -c1 -W2 192.168.1.1"
+pruef "Repeater (.101)" "ping -c1 -W2 192.168.1.101"
+pruef "Internet" "curl -s -m5 -o /dev/null https://www.google.de"
+pruef "SearXNG (.156)" "curl -s -m5 -o /dev/null http://192.168.1.30:30053"
+for i in 39 40; do pruef "Key Light .$i" "timeout 2 bash -c 'echo >/dev/tcp/192.168.1.$i/9123'"; done
+
+echo "[jarvis-ki .160]"
+K="ssh -o BatchMode=yes -o ConnectTimeout=5 alex@192.168.1.20"
+if $K true 2>/dev/null; then
+  for s in ollama whisper-gpu ohr; do [ "$($K systemctl is-active $s)" = active ] && gut "Dienst $s" || schlecht "Dienst $s"; done
+  pruef "Ohr lauscht (10300)" "$K ss -tln | grep -q 0.0.0.0:10300"
+  pruef "Whisper lauscht lokal (10302)" "$K ss -tln | grep -q 127.0.0.1:10302"
+  pruef "Grafikkarte/Treiber" "$K nvidia-smi -L"
+  zaehl "$($K curl -s -m5 localhost:11434/api/ps | python3 -c "
+import json,sys
+try: m=json.load(sys.stdin).get('models',[])
+except Exception: m=[]
+for x in m:
+  g=x.get('size_vram')==x.get('size')
+  print(('  ✅ ' if g else '  ❌ ')+x['name']+(' ganz auf GPU' if g else ' NICHT ganz auf GPU'))
+if not m: print('  ❌ Ollama: keine Modelle geladen')")"
+  platte jarvis-ki "$($K df --output=pcent / | tail -1)"
+  f=$($K systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
+  [ -z "$f" ] && gut "keine fehlerhaften Dienste" || schlecht "fehlerhafte Dienste: $f"
+else schlecht "kein SSH-Zugang zu jarvis-ki"; fi
+
+echo "[Gedaechtnis-Server .52]"
+S="ssh -o BatchMode=yes -o ConnectTimeout=5 alex@192.168.1.40"
+if $S true 2>/dev/null; then
+  for s in jarvis-gedaechtnis jarvis-zustand.timer gedaechtnis-server-zustand docker; do [ "$($S systemctl is-active $s)" = active ] && gut "Dienst $s" || schlecht "Dienst $s"; done
+  pruef "Gedaechtnis-Proxy lauscht (11435)" "$S ss -tln | grep -q ':11435 '"
+  pruef "Datenbank lauscht (5432)" "$S ss -tln | grep -q '127.0.0.1:5432 '"
+  platte gedaechtnis-server "$($S df --output=pcent / | tail -1)"
+  f=$($S systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
+  [ -z "$f" ] && gut "keine fehlerhaften Dienste" || schlecht "fehlerhafte Dienste: $f"
+else schlecht "kein SSH-Zugang von pve zur Gedaechtnis-Server"; fi
+pruef "Uptime Kuma (3001)" "curl -s -m5 -o /dev/null http://192.168.1.40:3001"
+pruef "Beszel (8090)" "curl -s -m5 -o /dev/null http://192.168.1.40:8090"
+
+echo "[Home Assistant .162]"
+pruef "HA-Weboberflaeche (https)" "curl -sk -m5 -o /dev/null https://192.168.1.10"
+HA=$(qm guest exec 100 --timeout 60 --pass-stdin 1 -- docker exec -i homeassistant python3 - <<'PY' 2>/dev/null | python3 -c "import json,sys
+try: d=json.load(sys.stdin); s=d.get('out-data','')+d.get('err-data','')
+except Exception: s='  ❌ HA-Abfrage fehlgeschlagen'
+try: s=s.encode('latin-1').decode('utf-8')
+except Exception: pass
+print(s)"
+import sqlite3,json,datetime,time
+from zoneinfo import ZoneInfo
+B=ZoneInfo('Europe/Berlin'); h=datetime.datetime.now(B).hour
+c=sqlite3.connect('file:/config/home-assistant_v2.db?mode=ro',uri=True)
+q="""SELECT m.entity_id,s.state,a.shared_attrs FROM states s JOIN states_meta m ON s.metadata_id=m.metadata_id
+LEFT JOIN state_attributes a ON s.attributes_id=a.attributes_id
+WHERE s.state_id IN (SELECT MAX(state_id) FROM states GROUP BY metadata_id)"""
+st={}
+for e,s,a in c.execute(q):
+    try: st[e]=(s,json.loads(a or '{}'))
+    except Exception: st[e]=(s,{})
+def ok(t): print('  ✅ '+t)
+def no(t): print('  ❌ '+t)
+def hin(t): print('  ⚠️  '+t)
+TOT=('unavailable','unknown','fehlt')
+print('  -- Zeitschaltuhren --')
+soll=[('switch.gaming_keller_kuche_steckdose','Kueche (6-0 Uhr)',h>=6),
+      ('switch.stube_baum_steckdose','Baum (14-22 Uhr)',14<=h<22),
+      ('light.beleuchtung','Key Lights (6-0 Uhr)',h>=6)]
+for e,n,an in soll:
+    s=st.get(e,('fehlt',{}))[0]; w='on' if an else 'off'
+    if s==w: ok(f'{n}: {s}, passt')
+    elif s in TOT: no(f'{n}: NICHT ERREICHBAR ({s})')
+    else: hin(f'{n}: {s}, laut Uhr {w} (von Hand geschaltet?)')
+s=st.get('switch.gaming_keller_bord_steckdose',('fehlt',{}))[0]
+(no if s in TOT else ok)(f'Dartboard erreichbar ({s})')
+print('  -- Aussetzer letzte 24 Std. --')
+ids=[e for e,_,_ in soll]+['switch.gaming_keller_bord_steckdose','light.elgato_key_light_1a4c','light.elgato_key_light_f1c6']
+nam={'switch.gaming_keller_kuche_steckdose':'Kueche','switch.stube_baum_steckdose':'Baum','switch.gaming_keller_bord_steckdose':'Dartboard','light.elgato_key_light_1a4c':'Key Light 1A4C','light.elgato_key_light_f1c6':'Key Light F1C6','light.beleuchtung':'Beleuchtung'}
+jetzt=time.time(); gef=0
+for e in ids:
+    if e=='light.beleuchtung': continue
+    z=c.execute("""SELECT s.state,s.last_updated_ts FROM states s JOIN states_meta m ON s.metadata_id=m.metadata_id
+    WHERE m.entity_id=? AND s.last_updated_ts>? ORDER BY s.last_updated_ts""",(e,jetzt-86400)).fetchall()
+    for i,(s,t) in enumerate(z):
+        if s!='unavailable': continue
+        bis=z[i+1][1] if i+1<len(z) else jetzt
+        if bis-t>=180:
+            gef+=1
+            hin(f"{nam[e]} weg {datetime.datetime.fromtimestamp(t,B).strftime('%d.%m. %H:%M')} fuer {int((bis-t)//60)} Min")
+if not gef: ok('keine Aussetzer ueber 3 Min (HA-Neustarts ausgenommen)')
+print('  -- Automationen --')
+an=0
+for e,(s,a) in sorted(st.items()):
+    if not e.startswith('automation.'): continue
+    n=a.get('friendly_name',e)
+    if s=='on':
+        an+=1
+        lt=a.get('last_triggered')
+        if lt and any(w in n.lower() for w in ('zeit','nachhol','uhr')):
+            t=datetime.datetime.fromisoformat(lt).astimezone(B).strftime('%d.%m. %H:%M')
+            print(f'     {n}: zuletzt {t}')
+    elif s=='off': hin(f'{n} ist AUS')
+    else: no(f'{n}: {s}')
+ok(f'{an} Automationen aktiv')
+print('  -- Sprache --')
+for e,n in (('stt.faster_whisper_2','Whisper GPU'),('conversation.jarvis_gedachtnis','Jarvis Gedaechtnis')):
+    s=st.get(e,('fehlt',{}))[0]; (no if s in TOT else ok)(f'{n} ({s if s in TOT else "da"})')
+sat=[e for e in st if e.startswith('assist_satellite.')]
+for e in sat:
+    s=st[e][0]; (no if s in TOT else ok)(f'Satellit {e.split(".",1)[1]}: {s}')
+s=st.get('select.pc_alex_finished_speaking_detection',('fehlt',{}))[0]
+(ok if s.lower().startswith('aggress') else no)(f'Satellit Sprechende-Erkennung: {s}')
+s=st.get('tts.piper',('fehlt',{}))[0]
+(no if s in TOT else ok)(f'Sprachausgabe Piper ({s if s in TOT else "da"})')
+s=st.get('media_player.spotify_alex',('fehlt',{}))[0]
+(no if s in TOT else ok)(f'Spotify ({s})')
+PY
+)
+zaehl "$HA"
+
+echo "[Sicherung]"
+t=$(cat /var/lib/jarvis-sicherung/letzte 2>/dev/null || echo 0); alt=$(( ($(date +%s) - t) / 3600 ))
+[ "$alt" -lt 36 ] && gut "Jarvis-Sicherung vor $alt Std." || schlecht "Jarvis-Sicherung zu alt oder fehlt (jarvis-sicherung)"
+t=$(cat /var/lib/jarvis-sicherung/beide 2>/dev/null || echo 0); alt=$(( ($(date +%s) - t) / 3600 ))
+[ "$alt" -lt 36 ] && gut "Sicherung auf USB-Platte und NAS" || schlecht "Sicherung nicht auf beiden Zielen (journalctl -u jarvis-sicherung)"
+
+echo "=================================="
+if [ $FEHL -eq 0 ]; then echo "ALLES GRUEN ($OK Pruefungen ok)"; else echo "$FEHL PROBLEM(E), $OK ok - bitte ansehen"; fi

@@ -1,0 +1,20 @@
+#!/bin/bash
+# jarvis-check-melden - fuehrt jarvis-check aus und meldet Kurzfassung an HA (Webhook, nur Heimnetz)
+/usr/local/bin/jarvis-check > /run/jarvis-check.txt 2>&1
+python3 - <<'PY'
+import json,urllib.request,ssl,datetime
+o=open('/run/jarvis-check.txt',encoding='utf-8',errors='replace').read().splitlines()
+fehl=[l.split('❌',1)[1].strip() for l in o if '❌' in l]
+weg=sorted(set(l.split('⚠️',1)[1].strip().split(' weg ')[0] for l in o if '⚠️' in l and ' weg ' in l))
+ok=sum('✅' in l for l in o)
+z=datetime.datetime.now().strftime('%H:%M')
+if fehl: t=f"Stand {z} Uhr: {len(fehl)} Problem{'e' if len(fehl)>1 else ''}. "+'. '.join(fehl)+'.'
+else: t=f"Stand {z} Uhr: Alles grün, {ok} Prüfungen in Ordnung."
+if weg: t+=" Aussetzer in den letzten 24 Stunden: "+', '.join(weg)+'.'
+t=t.replace('Kueche','Küche').replace('Gedaechtnis','Gedächtnis').replace('laeuft','läuft')
+d=json.dumps({'status':'grün' if not fehl else f'{len(fehl)} Probleme','text':t}).encode()
+ctx=ssl.create_default_context(cafile='/root/heim-ca/ca.crt')
+r=urllib.request.Request('https://192.168.1.10/api/webhook/CHANGE-ME-systemcheck',data=d,headers={'Content-Type':'application/json'},method='POST')
+urllib.request.urlopen(r,context=ctx,timeout=15)
+print(t)
+PY

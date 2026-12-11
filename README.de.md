@@ -30,10 +30,11 @@ Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier verö
 
 | Ordner | Was drin ist |
 |---|---|
-| `proxy/` | `gedaechtnis_proxy.py` – sitzt zwischen Home Assistant und Ollama. Sucht passende Erinnerungen, lernt neue persönliche Tatsachen (mit strengem Filter), kümmert sich um den Gesprächsmodus, Musik- und Haustür-Wünsche und sucht bei Wissensfragen über SearXNG im Internet. `jarvis.py` – kleines Werkzeug zum Merken und Suchen von Erinnerungen. |
+| `proxy/` | `termine.py` – lokaler Kalender mit Erinnerungs-Ansage. `gedaechtnis_proxy.py` – sitzt zwischen Home Assistant und Ollama. Sucht passende Erinnerungen, lernt neue persönliche Tatsachen (mit strengem Filter), kümmert sich um den Gesprächsmodus, Musik- und Haustür-Wünsche und sucht bei Wissensfragen über SearXNG im Internet. `jarvis.py` – kleines Werkzeug zum Merken und Suchen von Erinnerungen. |
 | `database/` | `docker-compose.yml` für PostgreSQL mit pgvector und `schema.sql` (nur der Aufbau, keine Daten). |
 | `homeassistant/` | Küchentimer mit Ortswahl, Spotify „Musik an“, Klingel-Ansage, Sprachbefehl „Zeig mir die Haustür“, Hilfsskripte für das Sprachmodell. |
 | `windows/` | `klingel_waechter.ps1` – holt beim Klingeln das Kamerafenster nach vorn (fragt nur selbst nach, kein offener Port). `fertig_hook.ps1` – kleiner Ton-Hinweis. |
+| `pruefung/` | `jarvis-check` – Morgencheck aller Bausteine mit ✅/❌, `jarvis-check-melden` – schickt die Kurzfassung zur Ansage an Home Assistant, `update-stand` – notiert täglich offene Updates (installiert nichts). |
 
 ## Was heute schon läuft
 
@@ -64,7 +65,7 @@ Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier verö
    durch einen eigenen langen Zufallswert ersetzen.
 4. `windows/`: Adressen oben in den Skripten anpassen.
 
-Eine ausführliche Schritt-für-Schritt-Anleitung folgt.
+Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md).
 
 ## Mitmachen
 
@@ -74,8 +75,9 @@ Gedächtnis-Aufbau (Verknüpfen, Vergessen, Widersprüche), Methoden zur Auswert
 ## Danke
 
 Home Assistant · Ollama · pgvector · Whisper · openWakeWord · SearXNG ·
-voice-satellite-card von jxlarrea · [Ring View](https://github.com/thomasgregg/ring-view) von thomasgregg ·
-openwakeword-trainer von lgpearson1771 · pocket-tts-german-wyoming von marco-taylor · chiabre ·
+[voice-satellite-card](https://github.com/jxlarrea/voice-satellite-card-integration) von jxlarrea · [Ring View](https://github.com/thomasgregg/ring-view) von thomasgregg ·
+openwakeword-trainer von lgpearson1771 · pocket-tts-german-wyoming von marco-taylor ·
+[chiabre](https://github.com/chiabre) (Luca Chiabrera) als Inspiration (ähnlicher Aufbau mit Proxmox / RTX 3060 / qwen3:4b im Home-Assistant-Forum) und für [wyoming-onnx-asr](https://github.com/chiabre/wyoming-onnx-asr) (MIT), in einer frühen Phase getestet ·
 MUSAN-Korpus (CC BY 4.0) · und die Forschungsprojekte, die den Gedächtnis-Aufbau inspiriert haben: MemGPT/Letta, Mem0, Zep/Graphiti, A-MEM, HippoRAG.
 
 ## Lizenz
