@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 import jarvis  # noqa: E402  (nutzt .env, Datenbank und Ollama-Adresse von jarvis.py)
 import termine
+import taegliche_erinnerung
 
 LAUSCHEN = ("0.0.0.0", 11435)
 ERLAUBT = {"127.0.0.1", os.environ.get("HA_IP", "192.168.1.10")}
@@ -398,6 +399,8 @@ def tagesrueckblick():
 
 def verwalten(text):
     """Sprachbefehle rund um Vermutungen. Gibt einen Hinweis für das Modell zurück oder None."""
+    if taegliche_erinnerung.erkennen(text):
+        return "Die tägliche Erinnerung wurde gerade bestätigt. Antworte nur mit: Danke, ist notiert."
     if GESPRAECH_AN.match(text):
         gespraech_setzen("an")
         return ("Der Gespraechsmodus ist jetzt an: Alex kann ohne Weckwort weiterreden. "
@@ -1226,6 +1229,7 @@ class Vermittler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     termine.starten()
+    taegliche_erinnerung.starten()
     print(f"JARVIS Gedächtnis-Proxy lauscht auf Port {LAUSCHEN[1]}, "
           f"leitet weiter an {jarvis.OLLAMA_URL}", flush=True)
     ThreadingHTTPServer(LAUSCHEN, Vermittler).serve_forever()

@@ -30,7 +30,8 @@ is planned and will be published here.
 
 | Folder | What it is |
 |---|---|
-| `proxy/` | `termine.py` – local calendar with spoken reminders. `gedaechtnis_proxy.py` – sits between Home Assistant and Ollama. Retrieves fitting memories, learns new personal facts (with a strict filter), handles conversation mode, music and front-door requests, internet search fallback via SearXNG. `jarvis.py` – small CLI to add/search memories. |
+| `proxy/` | `termine.py` – local calendar with spoken reminders. `gedaechtnis_proxy.py` – sits between Home Assistant and Ollama. Retrieves fitting memories, learns new personal facts (with a strict filter), handles conversation mode, music and front-door requests, internet search fallback via SearXNG. `jarvis.py` – small CLI to add/search memories. `taegliche_erinnerung.py` – optional daily reminder that keeps nudging until confirmed. |
+| `chat/` | Text chat page with projects, history, cross-project lookup and local dictation (see [chat/README.md](chat/README.md), German). |
 | `database/` | `docker-compose.yml` for PostgreSQL with pgvector and `schema.sql` (structure only, no data). |
 | `homeassistant/` | Kitchen timer with room choice, Spotify "music on", doorbell announcement, "show me the front door" voice command, helper scripts for the LLM. |
 | `ohr/` | The "ear": `ohr.py` sits in front of Whisper (Wyoming protocol), computes a voice fingerprint per utterance and reports it to the proxy. `ohr.service` is an example unit. |
@@ -48,6 +49,8 @@ Language of code comments and prompts: German (it is a German-speaking household
 - "Musik an" – resumes the last Spotify playlist
 - Doorbell (Ring): spoken announcement on the PC, live camera window pops up, two-way talk from the PC
 - "Zeig mir die Haustür" opens the camera window, also in the middle of a conversation
+- **Chat page with dictation**: a text chat in the browser with projects and conversation history. Mention another project and Jarvis looks into it; click 🎤 to dictate, the same local Whisper writes the text into the input box (nothing is sent before you check it)
+- **Daily reminder with nudging**: a spoken reminder at a fixed hour, repeated every few minutes until you confirm it by voice or button (neutral in streamer mode)
 - **Advisor mode**: for a problem ("my tomatoes don't grow") Jarvis first asks the right follow-up questions, remembers the answers and only then gives advice
 - **The ear – speaker recognition**: a small local voice fingerprint (sherpa-onnx, WeSpeaker model) in front of Whisper. Jarvis knows who is speaking; guests and other household members never get the owner's private memories. Training by voice ("Lerne meine Stimme"), "Wer bin ich?", "Vergiss meine Stimme". Voice fingerprints never leave the house.
 - Dates and years are converted to spoken words by fixed rules (not by the LLM), so the voice reads them correctly

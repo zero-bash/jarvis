@@ -30,7 +30,8 @@ Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier verö
 
 | Ordner | Was drin ist |
 |---|---|
-| `proxy/` | `termine.py` – lokaler Kalender mit Erinnerungs-Ansage. `gedaechtnis_proxy.py` – sitzt zwischen Home Assistant und Ollama. Sucht passende Erinnerungen, lernt neue persönliche Tatsachen (mit strengem Filter), kümmert sich um den Gesprächsmodus, Musik- und Haustür-Wünsche und sucht bei Wissensfragen über SearXNG im Internet. `jarvis.py` – kleines Werkzeug zum Merken und Suchen von Erinnerungen. |
+| `proxy/` | `termine.py` – lokaler Kalender mit Erinnerungs-Ansage. `gedaechtnis_proxy.py` – sitzt zwischen Home Assistant und Ollama. Sucht passende Erinnerungen, lernt neue persönliche Tatsachen (mit strengem Filter), kümmert sich um den Gesprächsmodus, Musik- und Haustür-Wünsche und sucht bei Wissensfragen über SearXNG im Internet. `jarvis.py` – kleines Werkzeug zum Merken und Suchen von Erinnerungen. `taegliche_erinnerung.py` – optionale tägliche Erinnerung, die nachhakt, bis sie bestätigt ist. |
+| `chat/` | Text-Chatseite mit Projekten, Verlauf, Blick in andere Projekte und lokalem Diktieren (siehe [chat/README.md](chat/README.md)). |
 | `database/` | `docker-compose.yml` für PostgreSQL mit pgvector und `schema.sql` (nur der Aufbau, keine Daten). |
 | `homeassistant/` | Küchentimer mit Ortswahl, Spotify „Musik an“, Klingel-Ansage, Sprachbefehl „Zeig mir die Haustür“, Hilfsskripte für das Sprachmodell. |
 | `windows/` | `klingel_waechter.ps1` – holt beim Klingeln das Kamerafenster nach vorn (fragt nur selbst nach, kein offener Port). `fertig_hook.ps1` – kleiner Ton-Hinweis. |
@@ -45,6 +46,8 @@ Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier verö
 - Türklingel (Ring): Ansage am PC, Live-Kamerafenster springt nach vorn, Gegensprechen vom PC aus
 - „Zeig mir die Haustür“ öffnet das Kamerafenster, auch mitten im Gespräch
 - **Ratgeber-Modus**: Bei einem Problem („meine Tomaten wachsen nicht“) stellt Jarvis erst die richtigen Rückfragen, merkt sich die Antworten und rät dann
+- **Chatseite mit Diktieren**: ein Text-Chat im Browser mit Projekten und Gesprächsverlauf. Nennst du ein anderes Projekt, schaut Jarvis dort nach; mit 🎤 diktierst du, dasselbe lokale Whisper schreibt den Text ins Eingabefeld (gesendet wird erst nach deiner Prüfung)
+- **Tägliche Erinnerung mit Nachhaken**: eine Ansage zu einer festen Stunde, alle paar Minuten wiederholt, bis du sie per Sprache oder Knopf bestätigst (neutral im Streamer-Modus)
 - **Das Ohr – Sprechererkennung**: ein kleiner lokaler Stimmabdruck (sherpa-onnx, WeSpeaker-Modell) vor Whisper. Jarvis weiß, wer spricht; Gäste und andere Hausbewohner bekommen nie die privaten Erinnerungen des Besitzers. Anlernen per Sprache („Lerne meine Stimme“), „Wer bin ich?“, „Vergiss meine Stimme“. Stimmabdrücke verlassen nie das Haus.
 - Datum und Jahreszahlen wandelt die Zwischenstation nach festen Regeln in gesprochene Worte um, nicht das Sprachmodell
 

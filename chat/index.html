@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Chat</title>
+<style>
+  :root { --bg:#16181d; --panel:#1e2128; --rand:#2c313b; --text:#e6e8ec; --leise:#9aa3b2; --akzent:#4f9cf0; --nutzer:#243447; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; display:flex; background:var(--bg); color:var(--text);
+         font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  nav { width:280px; background:var(--panel); border-right:1px solid var(--rand); display:flex; flex-direction:column; }
+  nav header { padding:16px; font-weight:600; font-size:17px; border-bottom:1px solid var(--rand); }
+  #liste { flex:1; overflow:auto; padding:8px 0; }
+  .projekt { margin-bottom:6px; }
+  .projekt > div { display:flex; align-items:center; padding:6px 16px; color:var(--leise); font-size:13px;
+                   text-transform:uppercase; letter-spacing:.04em; }
+  .projekt > div span { flex:1; }
+  .projekt button.neu { background:none; border:none; color:var(--leise); cursor:pointer; font-size:18px; line-height:1; }
+  .projekt button.neu:hover { color:var(--text); }
+  .gespraech { padding:6px 16px 6px 26px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .gespraech:hover { background:#262a33; }
+  .gespraech.aktiv { background:#2b3140; color:#fff; }
+  nav footer { padding:12px 16px; border-top:1px solid var(--rand); }
+  nav footer button { width:100%; }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #kopf { padding:14px 24px; border-bottom:1px solid var(--rand); color:var(--leise); display:flex; gap:12px; align-items:center; }
+  #kopf b { color:var(--text); font-weight:600; }
+  #kopf .rechts { margin-left:auto; }
+  #verlauf { flex:1; overflow:auto; padding:24px; }
+  .nachricht { max-width:860px; margin:0 auto 18px; }
+  .nachricht .wer { font-size:12px; color:var(--leise); margin-bottom:4px; }
+  .nachricht .inhalt { padding:12px 16px; border-radius:10px; background:var(--panel); white-space:pre-wrap; word-wrap:break-word; }
+  .nachricht.nutzer .inhalt { background:var(--nutzer); }
+  .nachricht .quellen { font-size:12px; color:var(--leise); margin-top:4px; }
+  pre { background:#0f1115; border:1px solid var(--rand); border-radius:8px; padding:10px 12px; overflow:auto;
+        white-space:pre; font:13px/1.45 Consolas, "Cascadia Mono", monospace; margin:8px 0; }
+  code { font-family:Consolas, "Cascadia Mono", monospace; background:#0f1115; padding:1px 4px; border-radius:4px; }
+  pre code { padding:0; background:none; }
+  #eingabe { border-top:1px solid var(--rand); padding:16px 24px; }
+  #eingabe form { max-width:860px; margin:0 auto; display:flex; gap:10px; align-items:flex-end; }
+  textarea { flex:1; min-height:70px; max-height:45vh; resize:vertical; background:var(--panel); color:var(--text);
+             border:1px solid var(--rand); border-radius:10px; padding:10px 12px; font:14px/1.45 system-ui, sans-serif; }
+  textarea:focus { outline:1px solid var(--akzent); }
+  button { background:var(--akzent); color:#fff; border:none; border-radius:8px; padding:9px 16px; cursor:pointer; font-size:14px; }
+  button.zweit { background:#2c313b; }
+  button:disabled { opacity:.5; cursor:default; }
+  .hinweis { font-size:12px; color:var(--leise); max-width:860px; margin:6px auto 0; }
+  .leer { color:var(--leise); text-align:center; margin-top:20vh; }
+  #mikro.an { background:#c0392b; }
+  #diktatstatus { color:#e57373; }
+</style>
+</head>
+<body>
+<nav>
+  <header>Jarvis</header>
+  <div id="liste"></div>
+  <footer><button class="zweit" id="neuesProjekt">+ Neues Projekt</button></footer>
+</nav>
+<main>
+  <div id="kopf"><span id="titel">Kein Gespräch gewählt</span><span class="rechts"><button class="zweit" id="erinnerung" title="Heutige tägliche Erinnerung als erledigt bestätigen">✓ Erinnerung erledigt</button> <button class="zweit" id="ablegen" hidden>Gespräch ablegen</button></span></div>
+  <div id="verlauf"><div class="leer">Wähle links ein Gespräch oder starte mit + ein neues in einem Projekt.</div></div>
+  <div id="eingabe">
+    <form id="formular">
+      <textarea id="text" placeholder="Schreib Jarvis … (Strg+Enter sendet)" disabled></textarea>
+      <button type="button" class="zweit" id="mikro" title="Diktieren: klicken zum Starten, nochmal klicken zum Beenden" disabled>🎤</button>
+      <button id="senden" disabled>Senden</button>
+    </form>
+    <div class="hinweis" id="diktatstatus" hidden></div>
+    <div class="hinweis">🎤 = diktieren (der Text landet im Feld, du kannst ihn korrigieren). Enter = neue Zeile, Strg+Enter = senden. Nenne ein anderes Projekt („im Projekt Garten …“), dann schaut Jarvis dort nach.</div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let projekte = [], aktuell = null;
+
+async function api(pfad, daten) {
+  const opt = daten === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-Jarvis": "1" }, body: JSON.stringify(daten) };
+  const r = await fetch(pfad, opt);
+  const j = await r.json().catch(() => ({ fehler: "Antwort unlesbar" }));
+  if (!r.ok) throw new Error(j.fehler || r.statusText);
+  return j;
+}
+
+function esc(t) { return t.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function darstellen(text) {
+  const teile = text.split(/```/);
+  return teile.map((teil, i) => {
+    if (i % 2) { const ohneSprache = teil.replace(/^[\w+-]*\n/, ""); return "<pre><code>" + esc(ohneSprache.replace(/\n$/, "")) + "</code></pre>"; }
+    return esc(teil).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  }).join("");
+}
+
+function nachrichtZeigen(rolle, text, quellen) {
+  const leer = $("#verlauf .leer"); if (leer) leer.remove();
+  const d = document.createElement("div");
+  d.className = "nachricht " + rolle;
+  d.innerHTML = '<div class="wer">' + (rolle === "nutzer" ? "Du" : "Jarvis") + '</div><div class="inhalt">' + darstellen(text) + "</div>"
+    + (quellen && quellen.length ? '<div class="quellen">Genutzt: ' + esc(quellen.join(", ")) + "</div>" : "");
+  $("#verlauf").appendChild(d);
+  $("#verlauf").scrollTop = $("#verlauf").scrollHeight;
+  return d;
+}
+
+async function listeLaden() {
+  projekte = await api("/api/projekte");
+  const l = $("#liste"); l.innerHTML = "";
+  for (const p of projekte) {
+    const box = document.createElement("div"); box.className = "projekt";
+    box.innerHTML = '<div><span>' + esc(p.name) + '</span><button class="neu" title="Neues Gespräch in ' + esc(p.name) + '">+</button></div>';
+    box.querySelector("button").onclick = () => neuesGespraech(p.id);
+    for (const g of p.gespraeche) {
+      const e = document.createElement("div");
+      e.className = "gespraech" + (aktuell && aktuell.id === g.id ? " aktiv" : "");
+      e.textContent = g.titel; e.title = g.titel;
+      e.onclick = () => oeffnen(g.id, p.name, g.titel);
+      box.appendChild(e);
+    }
+    l.appendChild(box);
+  }
+}
+
+async function oeffnen(id, projekt, titel) {
+  aktuell = { id, projekt, titel };
+  $("#titel").innerHTML = "<b>" + esc(projekt) + "</b> · " + esc(titel);
+  $("#ablegen").hidden = false;
+  $("#text").disabled = $("#senden").disabled = $("#mikro").disabled = false;
+  $("#verlauf").innerHTML = "";
+  const nachrichten = await api("/api/gespraech/" + id);
+  if (!nachrichten.length) $("#verlauf").innerHTML = '<div class="leer">Neues Gespräch in ' + esc(projekt) + ". Schreib einfach los.</div>";
+  for (const n of nachrichten) nachrichtZeigen(n.rolle, n.text);
+  await listeLaden();
+  $("#text").focus();
+}
+
+async function neuesGespraech(pid) {
+  const g = await api("/api/gespraech", { projekt_id: pid });
+  const p = projekte.find(x => x.id === pid);
+  await oeffnen(g.id, p ? p.name : "", "Neues Gespräch");
+}
+
+async function senden(ev) {
+  if (ev) ev.preventDefault();
+  const text = $("#text").value.trim();
+  if (!text || !aktuell) return;
+  $("#text").value = ""; $("#senden").disabled = true;
+  nachrichtZeigen("nutzer", text);
+  const warten = nachrichtZeigen("jarvis", "Jarvis denkt nach …");
+  try {
+    const a = await api("/api/nachricht", { gespraech_id: aktuell.id, text });
+    warten.remove();
+    nachrichtZeigen("jarvis", a.antwort, a.quellen);
+    await listeLaden();
+  } catch (e) {
+    warten.querySelector(".inhalt").textContent = "Fehler: " + e.message;
+  } finally {
+    $("#senden").disabled = false; $("#text").focus();
+  }
+}
+
+$("#formular").onsubmit = senden;
+$("#text").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) senden(e); });
+$("#neuesProjekt").onclick = async () => {
+  const name = prompt("Name des neuen Projekts:");
+  if (name && name.trim()) { await api("/api/projekt", { name: name.trim() }); await listeLaden(); }
+};
+$("#ablegen").onclick = async () => {
+  if (!aktuell || !confirm("Gespräch „" + aktuell.titel + "“ ablegen? Es wird nur ausgeblendet, nicht gelöscht.")) return;
+  await api("/api/gespraech/" + aktuell.id + "/aus", {});
+  aktuell = null; $("#titel").textContent = "Kein Gespräch gewählt"; $("#ablegen").hidden = true;
+  $("#text").disabled = $("#senden").disabled = $("#mikro").disabled = true;
+  $("#verlauf").innerHTML = '<div class="leer">Gespräch abgelegt.</div>';
+  await listeLaden();
+};
+let aufnahme = null;
+function einfuegen(t) {
+  const f = $("#text"), a = f.selectionStart ?? f.value.length, e = f.selectionEnd ?? f.value.length;
+  const vor = f.value.slice(0, a), nach = f.value.slice(e);
+  const zwischen = vor && !/\s$/.test(vor) ? " " : "";
+  f.value = vor + zwischen + t + nach;
+  f.selectionStart = f.selectionEnd = (vor + zwischen + t).length;
+  f.focus();
+}
+async function diktatStart() {
+  const strom = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  const ctx = new AudioContext();
+  const quelle = ctx.createMediaStreamSource(strom);
+  const proz = ctx.createScriptProcessor(4096, 1, 1);
+  const teile = [];
+  proz.onaudioprocess = ev => teile.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  quelle.connect(proz); proz.connect(ctx.destination);
+  const start = Date.now();
+  const uhr = setInterval(() => {
+    const s = Math.floor((Date.now() - start) / 1000);
+    $("#diktatstatus").textContent = "● Aufnahme läuft " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " – nochmal 🎤 klicken zum Beenden";
+  }, 500);
+  aufnahme = { strom, ctx, proz, teile, uhr };
+  $("#mikro").classList.add("an"); $("#diktatstatus").hidden = false;
+}
+async function diktatStopp() {
+  const { strom, ctx, proz, teile, uhr } = aufnahme; aufnahme = null;
+  clearInterval(uhr); proz.disconnect(); strom.getTracks().forEach(t => t.stop());
+  const rate = ctx.sampleRate; await ctx.close();
+  $("#mikro").classList.remove("an"); $("#mikro").disabled = true;
+  $("#diktatstatus").textContent = "Jarvis schreibt ab …";
+  let laenge = 0; for (const t of teile) laenge += t.length;
+  const alles = new Float32Array(laenge); let pos = 0;
+  for (const t of teile) { alles.set(t, pos); pos += t.length; }
+  const faktor = rate / 16000, n = Math.floor(alles.length / faktor), pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = i * faktor, j = Math.floor(x), f = x - j;
+    const w = alles[j] * (1 - f) + (alles[j + 1] ?? alles[j]) * f;
+    pcm[i] = Math.max(-32768, Math.min(32767, Math.round(w * 32767)));
+  }
+  try {
+    const r = await fetch("/api/diktat", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Jarvis": "1" }, body: pcm.buffer });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.fehler || r.statusText);
+    if (j.text) einfuegen(j.text);
+    $("#diktatstatus").hidden = true;
+  } catch (e) {
+    $("#diktatstatus").textContent = "Diktat fehlgeschlagen: " + e.message;
+  } finally { $("#mikro").disabled = false; }
+}
+$("#mikro").onclick = async () => {
+  try { if (aufnahme) await diktatStopp(); else await diktatStart(); }
+  catch (e) { $("#diktatstatus").hidden = false; $("#diktatstatus").textContent = "Mikrofon nicht verfügbar: " + e.message; }
+};
+$("#erinnerung").onclick = async () => {
+  try { await api("/api/erinnerung", {}); $("#erinnerung").textContent = "✓ Bestätigt"; }
+  catch (e) { alert("Fehler: " + e.message); }
+};
+listeLaden().catch(e => { $("#liste").textContent = "Fehler: " + e.message; });
+</script>
+</body>
+</html>
