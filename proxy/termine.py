@@ -11,8 +11,8 @@ import requests
 import jarvis
 
 ZONE = ZoneInfo("Europe/Berlin")
-ANSAGE_URL = os.environ.get("ANSAGE_WEBHOOK", "https://192.168.1.10/api/webhook/CHANGE-ME-ansage")
-HEIMNETZ_CA = os.environ.get("HEIMNETZ_CA", str(__import__("pathlib").Path(__file__).resolve().parent / "heimnetz-ca.pem"))  # Zertifikat der eigenen Heimnetz-CA (HTTPS zu Home Assistant)
+ANSAGE_URL = os.environ.get("ANSAGE_WEBHOOK", "https://192.168.1.10/api/webhook/CHANGE-ME")
+HEIMNETZ_CA = str(__import__("pathlib").Path(__file__).resolve().parent / "heimnetz-ca.pem")  # eigene CA von Alex' Heimnetz
 SPAET_MINUTEN = 10
 GANZTAGS_ERINNERUNG = 8  # ganztaegige Termine: Erinnerung morgens um 8 Uhr, nie nachts  # verpasste Erinnerungen werden hoechstens so lange nachgeholt
 

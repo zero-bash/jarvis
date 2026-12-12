@@ -55,6 +55,57 @@ Language of code comments and prompts: German (it is a German-speaking household
 - **The ear – speaker recognition**: a small local voice fingerprint (sherpa-onnx, WeSpeaker model) in front of Whisper. Jarvis knows who is speaking; guests and other household members never get the owner's private memories. Training by voice ("Lerne meine Stimme"), "Wer bin ich?", "Vergiss meine Stimme". Voice fingerprints never leave the house.
 - Dates and years are converted to spoken words by fixed rules (not by the LLM), so the voice reads them correctly
 
+- **Music by name**: "Spiel meine Playlist Crossover" finds the playlist among your own Spotify lists; "nächstes Lied", "weiter", "zurück" also mid-conversation; music ducks automatically while Jarvis listens
+- **Dates, appointments, birthdays**: such questions go to the personal memory and the calendar first, never to the internet first; unknown dates are asked for honestly instead of invented
+- **Sports and news**: fresh web search (recent hits only) with a no-fabrication guard: "Dazu finde ich nichts Gesichertes" when the hits don't back an answer
+- **Reload instead of restart** (`pruefung/ha-neuladen`) and a **satellite watchdog** (`windows/klingel_waechter.ps1`)
+
+All changes with date and reason: [CHANGELOG.md](CHANGELOG.md) (German).
+
+## Development status
+
+| Part | Status |
+|---|---|
+| Wake word, speech recognition, voice | ✅ stable |
+| Memory (remember, search, confirm, deactivate) | ✅ stable |
+| Calendar, appointments, birthdays, daily reminder | ✅ stable |
+| Music (Spotify, playlist by name, ducking, next track) | ✅ stable |
+| Doorbell and camera window | ✅ stable |
+| Speaker recognition (the ear) | ✅ running, thresholds still being tuned |
+| Chat page with dictation | ✅ stable |
+| Brain view (memories as a point cloud) | 🛠️ in progress |
+| Sports/news search with no-fabrication guard | 🛠️ in progress (the small model still mixes up results) |
+| Browser satellite (Voice Satellite) | 🛠️ running, occasionally jumps to another page – the watchdog catches it |
+| ESP32 speaker boxes around the house | 📋 planned |
+| Larger comparison test with and without memory | 📋 planned |
+
+## Tested on
+
+This is how it runs **for us**. Smaller or larger systems have not been tested.
+
+| Part | Hardware |
+|---|---|
+| Host | Proxmox VE, AMD Ryzen 7 5800X (8 cores / 16 threads), 64 GB RAM, ASUS PRIME B550-PLUS |
+| GPU | NVIDIA GeForce RTX 3060 12 GB, passed through to the AI VM |
+| Disks | 1 TB NVMe (WD Blue SN580) for the VMs, 1.8 TB HDD |
+| VM Home Assistant | 2 cores, 6 GB RAM |
+| VM AI (Ollama, Whisper, ear) | 4 cores, 32 GB RAM, RTX 3060 |
+| VM memory server (proxy, PostgreSQL, chat page) | 2 cores, 4 GB RAM |
+| Satellite | Windows PC with a browser window (Voice Satellite) |
+
+**Measured usage** (read only, no extra load, 2026-12-12):
+
+| What | Value |
+|---|---|
+| GPU memory total | about 8 of 12 GB |
+| – LLM qwen3:4b-instruct (16k context) | about 5.0 GB |
+| – embedding model bge-m3 | about 0.8 GB |
+| – Whisper large-v3-turbo | about 2.2 GB |
+| RAM AI VM | about 10.5 of 32 GB used |
+| RAM memory server | about 2.2 of 4 GB used |
+| CPU idle | host load about 0.35, VMs about 0.05 (load average) |
+| CPU per request | not measured yet (the GPU does almost all the work) |
+
 ## What still stumbles
 
 - The small local model sometimes misunderstands, invents things or answers too long

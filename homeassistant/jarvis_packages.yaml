@@ -8,48 +8,7 @@ rest_command:
     method: GET
     timeout: 30
 
-automation musikan:
-  - id: musik_an_spotify
-    alias: Musik an per Sprache (Spotify)
-    mode: single
-    trigger:
-      - platform: webhook
-        webhook_id: musik-an-CHANGE-ME
-        allowed_methods:
-          - POST
-        local_only: true
-      - platform: conversation
-        command:
-          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] (spiel|spiele) [mal] [bitte] [die|meine|etwas|ein bisschen] (musik|spotify|playlist) [ab] [bitte]"
-          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] [die] (musik|spotify) (an|ein|anmachen|einschalten|abspielen|starten|spielen|laufen lassen) [bitte]"
-          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] (mach|schalte|schalt) [mal] [die] (musik|spotify) (an|ein) [bitte]"
-          - "[hey] [jarvis|javis] lass [mal] [die] musik laufen [bitte]"
-    action:
-      - set_conversation_response: ""
-      - action: media_player.media_play
-        target:
-          entity_id: media_player.spotify
-        continue_on_error: true
-      - wait_template: "{{ is_state('media_player.spotify', 'playing') }}"
-        timeout: 4
-        continue_on_timeout: true
-      - if:
-          - condition: template
-            value_template: >-
-              {{ not is_state('media_player.spotify', 'playing')
-                 and (state_attr('media_player.spotify', 'source_list') or []) | select('search', '(?i)mein-pc') | list | count > 0 }}
-        then:
-          - action: media_player.select_source
-            target:
-              entity_id: media_player.spotify
-            data:
-              source: "{{ (state_attr('media_player.spotify', 'source_list') or []) | select('search', '(?i)mein-pc') | first }}"
-            continue_on_error: true
-          - delay: 2
-          - action: media_player.media_play
-            target:
-              entity_id: media_player.spotify
-            continue_on_error: true
+# Musik (Playlist per Name, Rueckmeldung, Ducking, naechstes Lied): siehe musik.yaml
 
 input_text:
   kuechentimer_ort:

@@ -16,7 +16,9 @@ internetsuche:
   sequence:
   - action: rest_command.searxng_suche
     data:
-      suchbegriff: '{{ suchbegriff }}'
+      # Private Namen nie ins Internet schicken (eigene Namen der Familie hier eintragen)
+      suchbegriff: >-
+        {{ suchbegriff | regex_replace('(?i)\\b(alex|sam|max|kim)\\b', '') | regex_replace('\\s+', ' ') | trim }}
     response_variable: ergebnis
   - variables:
       treffer: "{% set d = ergebnis.content %} {% set ns = namespace(liste=[], urls=[]) %}

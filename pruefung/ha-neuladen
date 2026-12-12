@@ -1,0 +1,20 @@
+#!/bin/sh
+# Laedt einzelne Bereiche von Home Assistant neu (ohne Neustart). Nur feste Bereiche erlaubt.
+# Schluessel: /root/.ha-neuladen-schluessel (nur root). Abschalten: Datei loeschen oder Token im HA-Profil loeschen.
+set -eu
+SCHLUESSEL=/root/.ha-neuladen-schluessel
+ERLAUBT="automation script template scene timer rest_command conversation input_boolean input_number input_text input_select input_datetime input_button homeassistant"
+bereich="${1:-}"
+case " $ERLAUBT " in *" $bereich "*) ;; *) echo "Nicht erlaubt: '$bereich'. Erlaubt: $ERLAUBT"; exit 2;; esac
+[ -r "$SCHLUESSEL" ] || { echo "Kein Schluessel ($SCHLUESSEL)"; exit 3; }
+echo "Pruefe Konfiguration ..."
+pruef=$(qm guest exec 100 --timeout 240 -- docker exec homeassistant python3 -m homeassistant --script check_config -c /config 2>&1 || true)
+if printf '%s' "$pruef" | grep -qiE 'Failed config|Invalid config|Successful config \(partial\)|error'; then
+  echo "Konfiguration fehlerhaft, nichts neu geladen:"; printf '%s\n' "$pruef" | sed 's/\\n/\n/g' | tail -20; exit 4
+fi
+dienst=reload; [ "$bereich" = homeassistant ] && dienst=reload_core_config
+kopf=$(mktemp); trap 'rm -f "$kopf"' EXIT; chmod 600 "$kopf"
+printf 'Authorization: Bearer %s\n' "$(cat "$SCHLUESSEL")" > "$kopf"
+code=$(curl -s --cacert /root/heim-ca/ca.crt -o /dev/null -w '%{http_code}' -X POST -H @"$kopf" -H 'Content-Type: application/json' -d '{}' "https://192.168.1.10/api/services/$bereich/$dienst")
+echo "$bereich.$dienst -> HTTP $code"
+[ "$code" = 200 ]

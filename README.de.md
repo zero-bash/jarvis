@@ -51,6 +51,57 @@ Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier verö
 - **Das Ohr – Sprechererkennung**: ein kleiner lokaler Stimmabdruck (sherpa-onnx, WeSpeaker-Modell) vor Whisper. Jarvis weiß, wer spricht; Gäste und andere Hausbewohner bekommen nie die privaten Erinnerungen des Besitzers. Anlernen per Sprache („Lerne meine Stimme“), „Wer bin ich?“, „Vergiss meine Stimme“. Stimmabdrücke verlassen nie das Haus.
 - Datum und Jahreszahlen wandelt die Zwischenstation nach festen Regeln in gesprochene Worte um, nicht das Sprachmodell
 
+- **Musik per Name**: „Spiel meine Playlist Crossover“ sucht die Playlist in den eigenen Spotify-Listen; „nächstes Lied“, „weiter“, „zurück“ auch mitten im Gespräch; Musik wird beim Zuhören automatisch leiser
+- **Datum, Termine, Geburtstage**: Fragen dazu gehen zuerst ins eigene Gedächtnis und in den Kalender, nie zuerst ins Internet; unbekannte Daten werden ehrlich erfragt statt erfunden
+- **Sport und Nachrichten**: aktuelle Internetsuche (nur frische Treffer), mit Flunker-Sperre: „Dazu finde ich nichts Gesichertes“, wenn die Treffer es nicht belegen
+- **Neuladen statt Neustart** (`pruefung/ha-neuladen`) und **Satellit-Wächter** (`windows/klingel_waechter.ps1`)
+
+Alle Änderungen mit Datum und Begründung: [CHANGELOG.md](CHANGELOG.md).
+
+## Entwicklungsstand
+
+| Baustein | Stand |
+|---|---|
+| Wachwort, Spracherkennung, Sprachausgabe | ✅ läuft stabil |
+| Gedächtnis (Merken, Suchen, Bestätigen, Abschalten) | ✅ läuft stabil |
+| Kalender, Termine, Geburtstage, tägliche Erinnerung | ✅ läuft stabil |
+| Musik (Spotify, Playlist per Name, Ducking, nächstes Lied) | ✅ läuft stabil |
+| Türklingel und Kamerafenster | ✅ läuft stabil |
+| Sprechererkennung (Ohr) | ✅ läuft, Schwellen werden noch justiert |
+| Chatseite mit Diktieren | ✅ läuft stabil |
+| Gehirn-Anzeige (Erinnerungen als Punktwolke) | 🛠️ in Arbeit |
+| Sport-/Nachrichtensuche mit Flunker-Sperre | 🛠️ in Arbeit (das kleine Modell bringt Ergebnisse noch durcheinander) |
+| Browser-Satellit (Voice Satellite) | 🛠️ läuft, springt gelegentlich auf eine andere Seite – Wächter fängt das ab |
+| ESP32-Lautsprecherboxen im Haus | 📋 geplant |
+| Vergleichstest mit und ohne Gedächtnis (größer) | 📋 geplant |
+
+## Getestet auf
+
+So läuft es **bei uns**. Kleinere oder größere Systeme haben wir nicht getestet.
+
+| Teil | Ausstattung |
+|---|---|
+| Host | Proxmox VE, AMD Ryzen 7 5800X (8 Kerne / 16 Threads), 64 GB RAM, Mainboard ASUS PRIME B550-PLUS |
+| Grafikkarte | NVIDIA GeForce RTX 3060, 12 GB, per Durchreichung an die KI-VM |
+| Platten | 1 TB NVMe (WD Blue SN580) für die VMs, 1,8 TB HDD |
+| VM Home Assistant | 2 Kerne, 6 GB RAM |
+| VM KI (Ollama, Whisper, Ohr) | 4 Kerne, 32 GB RAM, RTX 3060 |
+| VM Gedächtnis-Server (Proxy, PostgreSQL, Chatseite) | 2 Kerne, 4 GB RAM |
+| Satellit | Windows-PC mit Browserfenster (Voice Satellite) |
+
+**Gemessener Bedarf** (nur abgelesen, ohne zusätzliche Last, 12.12.2026):
+
+| Was | Wert |
+|---|---|
+| Grafikspeicher gesamt | ca. 8 von 12 GB |
+| – Sprachmodell qwen3:4b-instruct (Kontext 16k) | ca. 5,0 GB |
+| – Einbettungsmodell bge-m3 | ca. 0,8 GB |
+| – Whisper large-v3-turbo | ca. 2,2 GB |
+| RAM KI-VM | ca. 10,5 von 32 GB belegt |
+| RAM Gedächtnis-Server | ca. 2,2 von 4 GB belegt |
+| CPU im Leerlauf | Host-Last ca. 0,35, VMs ca. 0,05 (Lastdurchschnitt) |
+| CPU bei einer Anfrage | noch nicht gemessen (die Arbeit macht fast ganz die Grafikkarte) |
+
 ## Was noch holpert
 
 - Das kleine lokale Sprachmodell versteht manchmal falsch, erfindet etwas oder antwortet zu lang

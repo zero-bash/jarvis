@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Gehirn</title>
+<style>
+  ::-webkit-scrollbar { display:none; width:0; }
+  html, body { margin:0; height:100%; background:#020304; overflow:hidden; scrollbar-width:none; font-family:system-ui, sans-serif; color:#cfd8cf; }
+  #cv { position:fixed; inset:0; width:100%; height:100%; display:block; transition:background .6s; }
+  #zustand { position:fixed; left:0; right:0; bottom:58px; text-align:center; font-size:15px; letter-spacing:.08em; opacity:.55; display:none; }
+  #pfeil { position:fixed; left:50%; bottom:14px; transform:translateX(-50%); width:44px; height:28px; border:0; border-radius:14px;
+           background:rgba(255,255,255,.06); color:#9aa; font-size:18px; cursor:pointer; }
+  #pfeil:hover { background:rgba(255,255,255,.12); }
+  #einst { position:fixed; left:50%; bottom:52px; transform:translateX(-50%); width:min(560px, 94vw); max-height:70vh; overflow:auto;
+           background:rgba(10,14,12,.92); border:1px solid rgba(255,255,255,.08); border-radius:14px; padding:14px 18px; display:none;
+           backdrop-filter:blur(6px); font-size:14px; }
+  #einst.offen { display:block; }
+  .zeile { display:flex; align-items:center; gap:10px; margin:8px 0; }
+  .zeile label { width:110px; opacity:.8; }
+  .zeile input[type=range] { flex:1; }
+  .farben { display:flex; flex-wrap:wrap; gap:6px; }
+  .farben button { width:26px; height:26px; border-radius:50%; border:2px solid transparent; cursor:pointer; }
+  .farben button.an { border-color:#fff; }
+  select, input[type=color] { background:#111; color:#ddd; border:1px solid #333; border-radius:6px; padding:3px 6px; }
+  .knopf { background:#1d2a1d; color:#cfe; border:1px solid #2f4a2f; border-radius:8px; padding:6px 12px; cursor:pointer; }
+  .hinweis { opacity:.55; font-size:12px; }
+  .probe { padding:5px 10px; }
+  .probe.an { background:#2f4a2f; border-color:#7fc65a; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="zustand"></div>
+<div id="einst">
+  <div class="zeile"><label>Person</label><select id="person"></select><span class="hinweis" id="gespeichert"></span></div>
+  <div class="zeile"><label>Farbe</label><div class="farben" id="farben"></div><input type="color" id="farbwahl"></div>
+  <div class="zeile"><label>Form</label><select id="form"><option value="gehirn">Gehirn</option><option value="kugel">Kugel</option><option value="galaxie">Galaxie</option><option value="wolke">Wolke</option></select></div>
+  <div class="zeile"><label>Tempo</label><input type="range" id="speed" min="0.2" max="2.5" step="0.05"></div>
+  <div class="zeile"><label>Leuchten</label><input type="range" id="glow" min="0.4" max="2" step="0.05"></div>
+  <div class="zeile"><label>Netz</label><input type="range" id="links" min="0" max="2" step="0.05"></div>
+  <div class="zeile"><label>Zustand anzeigen</label><input type="checkbox" id="zeigen"></div>
+  <div class="zeile"><label>Ausprobieren</label>
+    <button class="knopf probe" data-z="ruhe">Ruhe</button><button class="knopf probe" data-z="zuhoeren">Zuhören</button>
+    <button class="knopf probe" data-z="denken">Denken</button><button class="knopf probe" data-z="sprechen">Sprechen</button></div>
+  <div class="zeile"><button class="knopf" id="speichern">Für diese Person speichern</button>
+    <span class="hinweis">Jeder Punkt ist eine echte Erinnerung, ohne lesbaren Inhalt.</span></div>
+</div>
+<button id="pfeil" title="Einstellungen">▴</button>
+<script>
+// Grundlage: Vorschau des Projekts (Canvas 2D, ohne Bibliothek). Punkte = echte Erinnerungen aus Jarvis' Gedächtnis.
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d"), $ = s => document.querySelector(s);
+const S = { form:"gehirn", color:"#7fc65a", speed:1, glow:1, links:1, state:"ruhe", zeigen:false, pegel:0 };
+const FARBEN = [["Grogu-Grün","#7fc65a"],["Orange","#ff8a2a"],["Bernstein","#ffb347"],["Silberweiß","#dfe8f2"],["Eisblau","#6fd3ff"],
+                ["Violett","#b48cff"],["Türkis","#3fe0c0"],["Rosé","#ff8fb8"]];
+const WORTE = { ruhe:"", zuhoeren:"hört zu", denken:"denkt", sprechen:"spricht" };
+let W=0,H=0,pts=[],nb=[],edges=[],sprite=null,rgb=[127,198,90],idIndex=new Map(),erinnerungen=[],profile=[],person=null;
+
+function size(){const d=Math.min(2,devicePixelRatio||1);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0)}
+const R=()=>Math.random()*2-1,G=()=>(Math.random()+Math.random()+Math.random()-1.5)/1.5;
+function hex(h){const v=parseInt(h.slice(1),16);return[v>>16&255,v>>8&255,v&255]}
+function mkSprite(){rgb=hex(S.color);const s=64,c=document.createElement("canvas");c.width=c.height=s;const g=c.getContext("2d");
+  const gr=g.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);const [r,gg,b]=rgb;gr.addColorStop(0,"rgba(255,255,255,1)");
+  gr.addColorStop(.18,`rgba(${r},${gg},${b},.95)`);gr.addColorStop(.45,`rgba(${r},${gg},${b},.28)`);gr.addColorStop(1,`rgba(${r},${gg},${b},0)`);
+  g.fillStyle=gr;g.fillRect(0,0,s,s);sprite=c;
+  cv.style.background=`radial-gradient(60% 60% at 50% 50%, color-mix(in srgb, ${S.color} 14%, #05080a), #020304 75%)`}
+
+function formPunkt(i,n){let x,y,z;
+  if(S.form==="kugel"){const k=i+.5,ph=Math.acos(1-2*k/n),th=Math.PI*(1+Math.sqrt(5))*k,r=1+R()*.05;x=Math.cos(th)*Math.sin(ph)*r;y=Math.cos(ph)*r;z=Math.sin(th)*Math.sin(ph)*r}
+  else if(S.form==="gehirn"){let u,v,w,l;do{u=R();v=R();w=R();l=Math.hypot(u,v,w)}while(l>1||l<.2);u/=l;v/=l;w/=l;const th=Math.atan2(w,u),ph=Math.acos(v);
+    let r=(.78+Math.random()*.22)*(1+.07*Math.sin(9*th)*Math.sin(7*ph));x=u*r*1.2;y=v*r*.82;z=w*r*1.02;if(y<-.42)y=-.42+(y+.42)*.35;x+=Math.sign(x||1)*.07}
+  else if(S.form==="galaxie"){const t=Math.pow(Math.random(),.7),r=t*1.35,arm=i%3,a=arm*2.094+r*3.1+G()*.35;x=Math.cos(a)*r;z=Math.sin(a)*r;y=G()*.12*(1.4-r)}
+  else{x=G()*.95;y=G()*.7;z=G()*.95}
+  return {x,y,z}}
+
+function gen(){
+  // Form-Punkte erzeugen, dann jede Erinnerung dem Form-Punkt zuordnen, der ihrer Bedeutungs-Richtung am nächsten liegt:
+  // Verwandte Erinnerungen landen so in derselben Gegend des Gehirns.
+  const n=Math.max(erinnerungen.length,120), form=[];for(let i=0;i<n;i++)form.push(formPunkt(i,n));
+  const frei=new Set(form.keys());pts=[];idIndex=new Map();
+  for(const e of erinnerungen){let best=-1,bd=1e9;for(const j of frei){const f=form[j],l=Math.hypot(f.x,f.y,f.z)||1;
+      const d=(f.x/l-e.x)**2+(f.y/l-e.y)**2+(f.z/l-e.z)**2;if(d<bd){bd=d;best=j}}
+    frei.delete(best);idIndex.set(e.id,pts.length);pts.push({...form[best],a:0,ph:Math.random()*6.28,kern:e.kern})}
+  for(const j of frei)pts.push({...form[j],a:0,ph:Math.random()*6.28});
+  const N=pts.length;nb=pts.map(()=>[]);edges=[];
+  for(let i=0;i<N;i++){const p=pts[i],d=[];for(let j=0;j<N;j++){if(j===i)continue;const q=pts[j];d.push([(p.x-q.x)**2+(p.y-q.y)**2+(p.z-q.z)**2,j])}
+    d.sort((a,b)=>a[0]-b[0]);for(let k=0;k<3;k++){const j=d[k][1];nb[i].push(j);if(i<j)edges.push([i,j])}}}
+
+const queue=[];function fire(i,depth){if(!pts[i])return;pts[i].a=1;if(depth>0)for(const j of nb[i])queue.push({t:performance.now()+110+Math.random()*120,i:j,d:depth-1})}
+let ang=0,last=performance.now(),acc=0;
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000,sp=S.speed;const st=S.state;
+  ang+=dt*sp*(st==="denken"?.32:st==="sprechen"?.22:.14);
+  let breath=.5+.5*Math.sin(t*.9*sp),env=0,scl=1;
+  if(st==="sprechen"){env=S.pegel>0.02?Math.min(1,S.pegel*2.2):Math.abs(Math.sin(t*8.5*sp)*Math.sin(t*2.1*sp+1))*(.6+.4*Math.sin(t*13*sp));scl=1+env*.045}
+  if(st==="denken"){acc+=dt*7*sp;while(acc>1){acc--;fire(Math.floor(Math.random()*pts.length),3)}}
+  for(let k=queue.length-1;k>=0;k--){if(queue[k].t<=now){const q=queue.splice(k,1)[0];fire(q.i,q.d)}}
+  const decay=Math.exp(-dt*(st==="denken"?2.6:3.5));ctx.clearRect(0,0,W,H);
+  const cs=Math.cos(ang),sn=Math.sin(ang),tl=.32,ct=Math.cos(tl),stt=Math.sin(tl);const sc=Math.min(W,H)*.34*scl,cx=W/2,cy=H/2+8,P=[];
+  for(let i=0;i<pts.length;i++){const p=pts[i];p.a*=decay;let x=p.x*cs-p.z*sn,z=p.x*sn+p.z*cs,y=p.y;const y2=y*ct-z*stt;z=y*stt+z*ct;const f=2.8/(2.8+z);let e=p.a;
+    if(st==="zuhoeren"){const w=Math.sin(t*3.2*sp-(z+1.2)*3.4);e=Math.max(e,w>0?w*w*.55:0);if(S.pegel>0.02)e=Math.max(e,S.pegel*.8*(.5+.5*Math.sin(p.ph+t*4)))}
+    if(st==="sprechen")e=Math.max(e,env*(.35+.4*Math.sin(p.ph+t*3)**2));
+    if(st==="ruhe")e=Math.max(e,breath*.18*(.6+.4*Math.sin(p.ph+t*.7)));
+    P.push([cx+x*sc*f,cy+y2*sc*f,f,e,z])}
+  ctx.globalCompositeOperation="lighter";const [r,g,b]=rgb;
+  if(S.links>0){ctx.lineWidth=1;for(const [i,j] of edges){const A=P[i],B=P[j];const al=(.035+(A[3]+B[3])*.38)*S.links*((A[2]+B[2])*.5)**2;if(al<.01)continue;
+    ctx.strokeStyle=`rgba(${r},${g},${b},${Math.min(.9,al)})`;ctx.beginPath();ctx.moveTo(A[0],A[1]);ctx.lineTo(B[0],B[1]);ctx.stroke()}}
+  const base=st==="ruhe"?.32+breath*.1:.42;
+  for(const [x,y,f,e] of P){const s=(5+e*16)*f*f*S.glow;ctx.globalAlpha=Math.min(1,(base+e*.9)*f*.9);ctx.drawImage(sprite,x-s/2,y-s/2,s,s)}
+  ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";requestAnimationFrame(frame)}
+
+// ---------- Zustand: kommt vom Home-Assistant-Satelliten (postMessage) oder per ?zustand= zum Testen ----------
+let benutztSeit=0;
+async function zustandHolen(){try{const z=await (await fetch("/api/gehirn/zustand",{cache:"no-store"})).json();
+  if(z.person&&z.person!==person&&profile.some(p=>p.person===z.person&&p.aktiv))profilWaehlen(z.person,false);
+  if(z.zeit&&z.zeit>benutztSeit){benutztSeit=z.zeit;for(const id of z.benutzt||[]){const i=idIndex.get(id);if(i!==undefined)fire(i,3)}}}catch(e){}}
+function setzeZustand(st){if(!WORTE.hasOwnProperty(st))return;const vorher=S.state;S.state=st;$("#zustand").textContent=WORTE[st];
+  if(st!=="ruhe"&&vorher==="ruhe")zustandHolen()}
+let abfrage=null;
+window.addEventListener("message",ev=>{const d=ev.data||{};if(d.jarvisGehirn!==1)return;
+  if(d.zustand)setzeZustand(d.zustand);if(typeof d.pegel==="number")S.pegel=d.pegel;
+  clearInterval(abfrage);if(S.state==="denken"||S.state==="sprechen")abfrage=setInterval(zustandHolen,700)});
+
+// ---------- Einstellungen pro Person ----------
+function anwenden(){mkSprite();$("#zustand").style.display=(S.zeigen&&window.top===window)?"block":"none";
+  for(const b of document.querySelectorAll(".farben button"))b.classList.toggle("an",b.dataset.f===S.color);
+  $("#farbwahl").value=S.color;$("#form").value=S.form;$("#speed").value=S.speed;$("#glow").value=S.glow;$("#links").value=S.links;$("#zeigen").checked=S.zeigen}
+function profilWaehlen(name,merken=true){const p=profile.find(x=>x.person===name);if(!p)return;person=name;$("#person").value=name;
+  const e=p.einstellungen||{};const altForm=S.form;S.color=p.farbe;S.speed=e.speed??p.tempo??1;S.glow=e.glow??p.helligkeit??1;
+  S.links=e.links??1;S.form=e.form??"gehirn";S.zeigen=!!e.zeigen;if(S.form!==altForm)gen();anwenden();
+  if(merken)localStorage.setItem("jarvisGehirnPerson",name)}
+async function speichern(){if(!person)return;const r=await fetch("/api/gehirn/profil",{method:"POST",headers:{"Content-Type":"application/json","X-Jarvis":"1"},
+  body:JSON.stringify({person,farbe:S.color,helligkeit:S.glow,tempo:S.speed,einstellungen:{form:S.form,speed:S.speed,glow:S.glow,links:S.links,zeigen:S.zeigen}})});
+  $("#gespeichert").textContent=r.ok?"✓ gespeichert":"Fehler beim Speichern";const p=profile.find(x=>x.person===person);
+  if(r.ok&&p){p.farbe=S.color;p.einstellungen={form:S.form,speed:S.speed,glow:S.glow,links:S.links,zeigen:S.zeigen}}
+  setTimeout(()=>$("#gespeichert").textContent="",2500)}
+
+function bedienung(){const f=$("#farben");for(const [n,c] of FARBEN){const b=document.createElement("button");b.title=n;b.dataset.f=c;b.style.background=c;
+    b.onclick=()=>{S.color=c;anwenden()};f.appendChild(b)}
+  $("#farbwahl").oninput=e=>{S.color=e.target.value;anwenden()};
+  $("#form").onchange=e=>{S.form=e.target.value;gen()};
+  for(const k of ["speed","glow","links"])$("#"+k).oninput=e=>{S[k]=parseFloat(e.target.value)};
+  $("#zeigen").onchange=e=>{S.zeigen=e.target.checked;anwenden()};
+  $("#person").onchange=e=>profilWaehlen(e.target.value);
+  $("#speichern").onclick=speichern;
+  for(const b of document.querySelectorAll(".probe"))b.onclick=()=>{S.pegel=0;setzeZustand(b.dataset.z);
+    for(const x of document.querySelectorAll(".probe"))x.classList.toggle("an",x===b)};
+  $("#pfeil").onclick=()=>{const o=$("#einst").classList.toggle("offen");$("#pfeil").textContent=o?"▾":"▴"}}
+
+async function start(){if(window.top!==window){$("#pfeil").style.display="none";$("#einst").style.display="none"}else{$("#einst").classList.add("offen");$("#pfeil").textContent="▾"}size();addEventListener("resize",size);bedienung();
+  try{erinnerungen=(await (await fetch("/api/gehirn/punkte",{cache:"no-store"})).json()).punkte}catch(e){erinnerungen=[]}
+  try{profile=await (await fetch("/api/gehirn/profile",{cache:"no-store"})).json()}catch(e){profile=[]}
+  const sel=$("#person");for(const p of profile.filter(p=>p.aktiv)){const o=document.createElement("option");o.value=o.textContent=p.person;sel.appendChild(o)}
+  gen();const q=new URLSearchParams(location.search);
+  profilWaehlen(q.get("person")||localStorage.getItem("jarvisGehirnPerson")||(profile.find(p=>p.aktiv)||{}).person,false);
+  if(!person)anwenden();
+  if(q.get("zustand"))setzeZustand(q.get("zustand"));
+  requestAnimationFrame(frame)}
+start();
+</script>
+</body>
+</html>

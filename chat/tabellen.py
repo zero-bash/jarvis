@@ -2,10 +2,10 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "proxy"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import jarvis  # noqa: E402
 
-STARTPROJEKTE = ["Allgemein"]
+STARTPROJEKTE = ["Allgemein", "Jarvis"]
 
 with jarvis.verbinden() as db:
     db.execute("""CREATE TABLE IF NOT EXISTS chat_projekte(
@@ -17,7 +17,7 @@ with jarvis.verbinden() as db:
         geaendert timestamptz NOT NULL DEFAULT now(), aktiv boolean NOT NULL DEFAULT true)""")
     db.execute("""CREATE TABLE IF NOT EXISTS chat_nachrichten(
         id serial PRIMARY KEY, gespraech_id int NOT NULL REFERENCES chat_gespraeche(id),
-        rolle text NOT NULL CHECK (rolle IN ('nutzer', 'jarvis')), text text NOT NULL,
+        rolle text NOT NULL CHECK (rolle IN ('alex', 'jarvis')), text text NOT NULL,
         zeit timestamptz NOT NULL DEFAULT now(), bedeutung vector(1024))""")
     db.execute("CREATE INDEX IF NOT EXISTS chat_nachrichten_gespraech ON chat_nachrichten(gespraech_id)")
     for name in STARTPROJEKTE:

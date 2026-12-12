@@ -1,0 +1,227 @@
+# Musik per Sprache: Playlist per Name, Rueckmeldung an Jarvis, Ducking beim Zuhoeren, naechstes/vorheriges Lied
+# In configuration.yaml einfuegen bzw. als Paket verwenden; Webhook-IDs und Adressen anpassen.
+
+automation musikan:
+  - id: musik_an_spotify
+    alias: Musik an per Sprache (Spotify)
+    mode: single
+    trigger:
+      - platform: webhook
+        webhook_id: CHANGE-ME
+        allowed_methods:
+          - POST
+        local_only: true
+      - platform: conversation
+        command:
+          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] (spiel|spiele) [mal] [bitte] [die|meine|etwas|ein bisschen] (musik|spotify|playlist) [ab] [bitte]"
+          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] [die] (musik|spotify) (an|ein|anmachen|einschalten|abspielen|starten|spielen|laufen lassen) [bitte]"
+          - "[hey] [jarvis|javis] [kannst du|könntest du] [mal] [bitte] (mach|schalte|schalt) [mal] [die] (musik|spotify) (an|ein) [bitte]"
+          - "[hey] [jarvis|javis] lass [mal] [die] musik laufen [bitte]"
+    action:
+      - set_conversation_response: ""
+      # Playlist per Name (12.12.2026): Jarvis schickt {"playlist": "<Name>", "id": "<Kennung>"}; Ergebnis geht per rest_command zurueck
+      - variables:
+          wunsch: "{{ ((trigger.json | default({})).get('playlist', '') if trigger.platform == 'webhook' else '') | string | trim | lower }}"
+          ruecklauf: "{{ ((trigger.json | default({})).get('id', '') if trigger.platform == 'webhook' else '') | string }}"
+      - if:
+          - condition: template
+            value_template: "{{ wunsch != '' }}"
+        then:
+          - action: media_player.browse_media
+            target:
+              entity_id: media_player.spotify_alex
+            data:
+              media_content_type: current_user_playlists
+              media_content_id: current_user_playlists
+            response_variable: liste
+            continue_on_error: true
+          - variables:
+              treffer: >-
+                {% set l = liste | default({}) %}{% set b = l['media_player.spotify_alex'] if l and 'media_player.spotify_alex' in l else none %}{% set kinder = (b.children if b is not none and b.children else []) %}
+                {% set ns = namespace(genau='', teil='', gname='', tname='') %}
+                {% for k in kinder %}
+                  {% set t = (k.title | default('')) | lower %}
+                  {% set tk = t | replace("'", '') | replace('’', '') %}
+                  {% set wk = wunsch | replace("'", '') | replace('’', '') %}
+                  {% if ns.genau == '' and (t == wunsch or tk == wk) %}{% set ns.genau = k.media_content_id %}{% set ns.gname = t %}{% endif %}
+                  {% if ns.teil == '' and (wk in tk or tk in wk) and tk | length > 2 %}{% set ns.teil = k.media_content_id %}{% set ns.tname = t %}{% endif %}
+                {% endfor %}
+                {{ {'id': ns.genau or ns.teil, 'name': ns.gname if ns.genau else ns.tname} | tojson }}
+              alle_titel: >-
+                {% set l = liste | default({}) %}{% set b = l['media_player.spotify_alex'] if l and 'media_player.spotify_alex' in l else none %}{{ ((b.children if b is not none and b.children else []) | map(attribute='title') | list | join(' | ')) ~ ' ' }}
+          - if:
+              - condition: template
+                value_template: "{{ treffer.id == '' }}"
+            then:
+              - if:
+                  - condition: template
+                    value_template: "{{ ruecklauf != '' }}"
+                then:
+                  - action: rest_command.jarvis_musik_ergebnis
+                    data:
+                      id: "{{ ruecklauf }}"
+                      ergebnis: nicht_gefunden
+                      titel: "{{ alle_titel }}"
+                    continue_on_error: true
+              - stop: "Playlist nicht gefunden"
+          - action: media_player.play_media
+            target:
+              entity_id: media_player.spotify_alex
+            data:
+              media_content_type: playlist
+              media_content_id: "{{ treffer.id }}"
+            continue_on_error: true
+          - wait_template: "{{ is_state('media_player.spotify_alex', 'playing') and (state_attr('media_player.spotify_alex', 'media_playlist') or '') | lower == treffer.name }}"
+            timeout: 5
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ not is_state('media_player.spotify_alex', 'playing')
+                     and (state_attr('media_player.spotify_alex', 'source_list') or []) | select('search', '(?i)alexsgaming|alex|gaming') | list | count > 0 }}
+            then:
+              - action: media_player.select_source
+                target:
+                  entity_id: media_player.spotify_alex
+                data:
+                  source: "{{ (state_attr('media_player.spotify_alex', 'source_list') or []) | select('search', '(?i)alexsgaming|alex|gaming') | first }}"
+                continue_on_error: true
+              - delay: 2
+              - action: media_player.play_media
+                target:
+                  entity_id: media_player.spotify_alex
+                data:
+                  media_content_type: playlist
+                  media_content_id: "{{ treffer.id }}"
+                continue_on_error: true
+              - wait_template: "{{ is_state('media_player.spotify_alex', 'playing') }}"
+                timeout: 5
+                continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ ruecklauf != '' }}"
+            then:
+              - action: rest_command.jarvis_musik_ergebnis
+                data:
+                  id: "{{ ruecklauf }}"
+                  ergebnis: "{{ 'ok' if is_state('media_player.spotify_alex', 'playing') else 'fehler' }}"
+                continue_on_error: true
+          - stop: "Playlist gestartet"
+      - action: media_player.media_play
+        target:
+          entity_id: media_player.spotify_alex
+        continue_on_error: true
+      - wait_template: "{{ is_state('media_player.spotify_alex', 'playing') }}"
+        timeout: 4
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: >-
+              {{ not is_state('media_player.spotify_alex', 'playing')
+                 and (state_attr('media_player.spotify_alex', 'source_list') or []) | select('search', '(?i)alexsgaming|alex|gaming') | list | count > 0 }}
+        then:
+          - action: media_player.select_source
+            target:
+              entity_id: media_player.spotify_alex
+            data:
+              source: "{{ (state_attr('media_player.spotify_alex', 'source_list') or []) | select('search', '(?i)alexsgaming|alex|gaming') | first }}"
+            continue_on_error: true
+          - delay: 2
+          - action: media_player.media_play
+            target:
+              entity_id: media_player.spotify_alex
+            continue_on_error: true
+          - wait_template: "{{ is_state('media_player.spotify_alex', 'playing') }}"
+            timeout: 4
+            continue_on_timeout: true
+      # Klappt es, bleibt Jarvis still; sonst ein kurzer Satz
+      - if:
+          - condition: template
+            value_template: "{{ not is_state('media_player.spotify_alex', 'playing') }}"
+        then:
+          - set_conversation_response: "Kann ich nicht ausführen."
+      - if:
+          - condition: template
+            value_template: "{{ ruecklauf != '' }}"
+        then:
+          - action: rest_command.jarvis_musik_ergebnis
+            data:
+              id: "{{ ruecklauf }}"
+              ergebnis: "{{ 'ok' if is_state('media_player.spotify_alex', 'playing') else 'fehler' }}"
+            continue_on_error: true
+
+# Musik leiser, solange Jarvis zuhoert und antwortet (12.12.2026)
+
+automation musikweiter:
+  - id: musik_weiter_spotify
+    alias: Musik weiter/zurueck per Sprache (Spotify)
+    mode: queued
+    trigger:
+      - platform: webhook
+        webhook_id: CHANGE-ME
+        allowed_methods:
+          - POST
+        local_only: true
+    action:
+      - if:
+          - condition: template
+            value_template: "{{ trigger.json.richtung | default('weiter') == 'zurueck' }}"
+        then:
+          - action: media_player.media_previous_track
+            target:
+              entity_id: media_player.spotify_alex
+        else:
+          - action: media_player.media_next_track
+            target:
+              entity_id: media_player.spotify_alex
+
+  - id: musik_leiser_beim_zuhoeren
+    alias: Musik leiser, wenn Jarvis zuhoert
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: assist_satellite.pc_alex
+        to: listening
+    condition:
+      - condition: state
+        entity_id: media_player.spotify_alex
+        state: playing
+      - condition: template
+        value_template: "{{ (state_attr('media_player.spotify_alex', 'volume_level') | float(0)) > 0.22 }}"
+    action:
+      - variables:
+          alt: "{{ state_attr('media_player.spotify_alex', 'volume_level') | float(0) }}"
+      - action: media_player.volume_set
+        target:
+          entity_id: media_player.spotify_alex
+        data:
+          volume_level: 0.2
+        continue_on_error: true
+      - wait_for_trigger:
+          - platform: state
+            entity_id: assist_satellite.pc_alex
+            to: idle
+            for: "00:00:02"
+        timeout: "00:03:00"
+        continue_on_timeout: true
+      # Nur zuruecksetzen, wenn Alex inzwischen nichts selbst geaendert hat (Pause, andere Lautstaerke)
+      - condition: state
+        entity_id: media_player.spotify_alex
+        state: playing
+      - condition: template
+        value_template: "{{ ((state_attr('media_player.spotify_alex', 'volume_level') | float(0)) - 0.2) | abs < 0.04 }}"
+      - action: media_player.volume_set
+        target:
+          entity_id: media_player.spotify_alex
+        data:
+          volume_level: "{{ alt }}"
+        continue_on_error: true
+
+rest_command:
+  jarvis_musik_ergebnis:
+    url: "http://192.168.1.30:11435/musik_ergebnis"
+    method: POST
+    content_type: "application/json"
+    payload: >-
+      {"id": "{{ id }}", "ergebnis": "{{ ergebnis }}", "titel": {{ (titel | default("")) | string | tojson }}}
+    timeout: 5
