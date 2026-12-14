@@ -102,6 +102,29 @@ So läuft es **bei uns**. Kleinere oder größere Systeme haben wir nicht getest
 | CPU im Leerlauf | Host-Last ca. 0,35, VMs ca. 0,05 (Lastdurchschnitt) |
 | CPU bei einer Anfrage | noch nicht gemessen (die Arbeit macht fast ganz die Grafikkarte) |
 
+**Seit 14.12.2026 mit dem größeren Modell qwen3:8b** (gleiche Karte, gleiche Zusatzprogramme):
+
+| Was | Wert |
+|---|---|
+| Grafikspeicher gesamt | ca. 10,2 von 12 GB (qwen3:8b mit 16k Kontext ca. 7,4 GB, dazu bge-m3 und Whisper) |
+| Antwortzeit | im Mittel gut 2 Sekunden, längere Erzählungen ca. 5 Sekunden |
+| Grafikkarte beim Antworten | ca. 45 W, 40 bis 45 °C |
+
+Spürbar flüssiger und genauer als das 4B-Modell. Wichtig: Alle Teile müssen **dasselbe Modell mit demselben Kontext** nutzen, sonst lädt Ollama die Modelle bei jeder Anfrage um (bei uns bis 14 Sekunden). Bei qwen3:8b `think: false` mitschicken. Mehr als 8B passt mit Whisper und Einbettung nicht in 12 GB.
+
+### Welche Grafikkarte? (Stand 14.12.2026)
+
+Das Projekt soll mit einem **normalen Geldbeutel** funktionieren. Karten mit 24 GB oder mehr waren zu diesem Zeitpunkt für ein Heim-System unverhältnismäßig teuer und oft schlecht lieferbar. Wir empfehlen sie deshalb **nicht**. Preise nennen wir bewusst keine, weil sie sich ständig ändern.
+
+**Getestet:** NVIDIA RTX 3060 mit 12 GB, siehe oben.
+
+**Nicht getestet, sollte aber laufen:**
+- andere Karten mit **12 GB oder mehr** (z. B. RTX 2060 12 GB): qwen3:8b plus Spracherkennung
+- Karten mit **8 GB**: qwen3:4b-instruct, eventuell mit kleinerer Whisper-Variante
+- **AMD** (über ROCm oder Vulkan) und **Intel Arc** (über Vulkan), beide werden von Ollama unterstützt
+
+**Und ohne Grafikkarte, mit viel Arbeitsspeicher?** Das Sprachmodell kann auch im Arbeitsspeicher auf dem Prozessor laufen. Für jedes Wort muss es aber einmal ganz durch den Speicher gelesen werden, und normaler Arbeitsspeicher ist dafür viel langsamer angebunden (bei uns DDR4 mit zwei Kanälen ca. 50 GB/s gegenüber ca. 360 GB/s bei der RTX 3060). Dazu kommt das Einlesen der Erinnerungen vor jeder Antwort. Aus etwa 2 Sekunden würde nach unserer Schätzung eine Minute oder mehr; gemessen haben wir das nicht. Mehr Arbeitsspeicher ist deshalb eine Ergänzung, kein Ersatz.
+
 ## Was noch holpert
 
 - Das kleine lokale Sprachmodell versteht manchmal falsch, erfindet etwas oder antwortet zu lang

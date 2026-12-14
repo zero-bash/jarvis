@@ -106,6 +106,29 @@ This is how it runs **for us**. Smaller or larger systems have not been tested.
 | CPU idle | host load about 0.35, VMs about 0.05 (load average) |
 | CPU per request | not measured yet (the GPU does almost all the work) |
 
+**Since 2026-12-14 with the larger model qwen3:8b** (same card, same extra programs):
+
+| What | Value |
+|---|---|
+| GPU memory total | about 10.2 of 12 GB (qwen3:8b with 16k context about 7.4 GB, plus bge-m3 and Whisper) |
+| Response time | a little over 2 seconds on average, longer stories about 5 seconds |
+| GPU while answering | about 45 W, 40 to 45 °C |
+
+Noticeably more fluent and accurate than the 4B model. Important: every part must use **the same model with the same context**, otherwise Ollama reloads models on every request (up to 14 seconds for us). Send `think: false` with qwen3:8b. Anything larger than 8B does not fit into 12 GB next to Whisper and the embedding model.
+
+### Which GPU? (as of 2026-12-14)
+
+The project is meant to work on a **normal budget**. At this point, cards with 24 GB or more were out of proportion for a home system and often hard to get, so we do **not** recommend them. We deliberately give no prices because they change constantly.
+
+**Tested:** NVIDIA RTX 3060 with 12 GB, see above.
+
+**Not tested, but should work:**
+- other cards with **12 GB or more** (e.g. RTX 2060 12 GB): qwen3:8b plus speech recognition
+- cards with **8 GB**: qwen3:4b-instruct, possibly with a smaller Whisper variant
+- **AMD** (via ROCm or Vulkan) and **Intel Arc** (via Vulkan), both supported by Ollama
+
+**What about no GPU and lots of RAM?** The language model can also run in system RAM on the CPU. But for every word it has to be read once through memory, and normal RAM is much slower for that (for us DDR4 dual channel about 50 GB/s versus about 360 GB/s on the RTX 3060). On top of that comes reading in the memories before each answer. By our estimate, about 2 seconds would turn into a minute or more; we have not measured it. More RAM is therefore an addition, not a replacement.
+
 ## What still stumbles
 
 - The small local model sometimes misunderstands, invents things or answers too long

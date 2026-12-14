@@ -3,6 +3,38 @@
 Kurz und mit Datum: was geändert wurde, warum, und was es gebracht hat.
 Keine Adressen, Passwörter oder privaten Inhalte. Wird später als CHANGELOG ins Repository übernommen.
 
+## Ausblick (Stand 14.12.2026)
+
+### Idee für später: der Mittler als kostensparender Vorschalter
+Jarvis arbeitet als **Vorschalter vor einer großen KI**. Das kleine lokale Modell beantwortet alles, was es selbst kann, kostenlos zu Hause: Licht, Termine, Erinnerungen und Allgemeinwissen über die Internetsuche. Nur schwere Technikfragen gehen an ein großes Modell, und zwar kurz gehalten. Hinaus geht nur die einzelne Frage, das Gedächtnis bleibt immer lokal.
+
+Für Home Assistant gibt es bereits offizielle Integrationen großer Anbieter. Dort trägt man den API-Schlüssel ein, und jede Frage geht hinaus und wird bezahlt. Diese Integrationen haben keine Weiche, kein lokales Gedächtnis und keinen Ja/Nein-Knopf. Geplant ist, den Mittler später als **installierbaren Baustein** anzubieten: Schlüssel eintragen, Anbieter wählen, fertig. Gedächtnis und Regeln bleiben gleich, der Anbieter ist austauschbar. So können andere ihn nachrüsten, ohne an der Konsole zu basteln.
+
+## 2026-12-14 – Der Mittler: Jarvis fragt eine große KI, nur wenn es nötig ist
+
+**Idee:** Das kleine lokale Modell bleibt der Chef im Haus. Nur schwere Technikfragen (Programmieren, Befehle, Mathe, Zustand der eigenen Rechner) gehen an ein großes Modell, hier Claude über die offizielle API. Alles andere bleibt zu Hause und kostet nichts.
+
+- **Weiche** (`proxy/mittler.py`): feste Regeln entscheiden, was hinausgeht. Wetter, Sport, Termine, Alltag, einfaches Rechnen und Privates bleiben immer lokal. Nur die Stimme des Hauptnutzers darf das große Modell nutzen, Gäste nie, im Privatmodus nie.
+- **Nur die Frage geht hinaus:** keine Erinnerungen, keine Namen. Jede Anfrage wird mit Zeit und Tokens protokolliert. Der Schlüssel liegt in einer Datei mit Rechten 600, ohne hinterlegte Zahlungskarte ist das Guthaben die harte Kostengrenze.
+- **Kurze Antworten:** ein Satz zum Vorlesen plus ein Codeblock, nur für die genannte Version. Das kostet etwa einen halben Cent pro Frage.
+- **Fenster öffnet sich sofort:** Geht eine Sprachfrage an das große Modell, öffnet sich über der Home-Assistant-Seite automatisch ein Chatfenster mit der wörtlichen Antwort, damit Code gegengelesen und per Drag and Drop übernommen werden kann.
+- **Ja/Nein-Knopf** (`proxy/haende.py`): Das große Modell darf einen Befehl nur *vorschlagen*. Ausgeführt wird erst nach einem Klick auf „Ja“, nie per Stimme. Phase 1 erlaubt nur lesende Befehle aus einer festen Liste (df, free, uptime, systemctl status …), ohne Shell und als eigener eingeschränkter Benutzer mit sudo-Regel nur für diese Programme. Jeder Befehl wird protokolliert.
+- **Rückblick:** „Wo waren wir?“ oder „Was hat Claude zu … gesagt?“ beantwortet Jarvis selbst aus dem Chat, ohne das große Modell.
+- **Erfahrungsgedächtnis:** Nach jeder Antwort formuliert das lokale Modell höchstens einen Merksatz, zum Beispiel welche Version genutzt wird und wie der Befehl dort heißt. Der Satz ist zunächst **ungültig**. Erst ein Klick auf „Ins Gedächtnis“ macht ihn gültig und verknüpft ihn mit dem Projekt. So lernt das System nur, was der Mensch abgesegnet hat.
+- Grundsatz dahinter: **Sicherheit vor Effizienz. Effizienz ist der Wunsch, Sicherheit ist die Pflicht.**
+
+Hinweis: In diesem Stand liegen die beiden Bausteine als Dateien bei. Die Einbindung in Proxy und Chatseite folgt mit dem nächsten Code-Abgleich.
+
+## 2026-12-14 – Größeres Sprachmodell
+- **qwen3:8b statt qwen3:4b-instruct** auf derselben RTX 3060 (12 GB), merklich flüssiger und genauer. Alle Teile nutzen dasselbe Modell mit demselben Kontext, sonst lädt Ollama bei jedem Wechsel neu.
+
+## 2026-12-13 – Gedächtnis-Fäden, Termine, Haus
+- **Fäden:** Neue Erinnerungen bekommen automatisch bis zu drei *vermutete* Verknüpfungen zu ähnlichen alten. Benutzt werden sie erst nach Bestätigung durch den Menschen. Es gibt einen Notschalter, und die Fäden sind im Gehirn sichtbar.
+- **Termine:** freie Erkennung („nächsten Dienstag um 10“), wiederkehrende Termine, Meldung eine Stunde vorher, feste Bestätigungssätze ohne Sprachmodell, Schutz gegen erfundene Termintitel.
+- **Sprache:** schnelles Tschüss, Zuhören erst nach der Begrüßung, kürzere Ruhezeit nach dem Neuladen.
+- **Sport:** Uhrzeiten richtig, bei kommenden Spielen kein erfundenes Ergebnis.
+- **Haus:** Wächter für eine Steckdose, Licht-Aufgabe repariert, USB-Platte wird automatisch eingehängt, Spieleserver mit mehr Speicher.
+
 ## 2026-12-12
 
 ### Musik

@@ -4,3 +4,9 @@
 __pycache__/
 venv/
 *.log
+
+# Nextcloud-Abgleich (nie zu GitHub)
+.sync_*.db*
+.nextcloudsync.log
+.owncloudsync.log
+Desktop.ini
