@@ -18,6 +18,14 @@
   .projekt > div span { flex:1; }
   .projekt button.neu { background:none; border:none; color:var(--leise); cursor:pointer; font-size:18px; line-height:1; }
   .projekt button.neu:hover { color:var(--text); }
+  .projekt button.weg { margin-right:6px; }
+  .erfahrung { margin:10px 0; padding:10px 14px; border:1px solid #3d6f9e; border-radius:10px; background:#142130; }
+  .erfahrung .titel { color:#8fc1ee; font-size:13px; margin-bottom:6px; }
+  .erfahrung .satz { margin-bottom:8px; }
+  .erfahrung button { margin-right:8px; padding:5px 12px; border-radius:6px; border:0; cursor:pointer; }
+  .erfahrung button.ja { background:#2e6da4; color:#fff; } .erfahrung button.nein { background:#3a2a2a; color:#ddd; }
+  .erfahrung button:disabled { opacity:.5; cursor:default; }
+  .projekt button.weg:hover { color:#e57373; }
   .gespraech { padding:6px 16px 6px 26px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .gespraech:hover { background:#262a33; }
   .gespraech.aktiv { background:#2b3140; color:#fff; }
@@ -32,6 +40,14 @@
   .nachricht .wer { font-size:12px; color:var(--leise); margin-bottom:4px; }
   .nachricht .inhalt { padding:12px 16px; border-radius:10px; background:var(--panel); white-space:pre-wrap; word-wrap:break-word; }
   .nachricht.alex .inhalt { background:var(--alex); }
+  .vorschlag { max-width:860px; margin:-8px auto 18px; padding:12px 16px; border:1px solid #c9a227; border-radius:10px; background:#1d1a10; }
+  .vorschlag .titel { font-size:13px; color:#e0c35a; margin-bottom:6px; }
+  .vorschlag .knoepfe { display:flex; gap:10px; align-items:center; margin-top:8px; }
+  .vorschlag button { padding:6px 18px; border-radius:6px; border:1px solid var(--rand); cursor:pointer; font-weight:600; }
+  .vorschlag button.ja { background:#2e7d32; color:#fff; }
+  .vorschlag button.nein { background:#5a2a2a; color:#fff; }
+  .vorschlag button:disabled { opacity:.45; cursor:not-allowed; }
+  .vorschlag .hinweis { font-size:12px; color:var(--leise); }
   .nachricht .quellen { font-size:12px; color:var(--leise); margin-top:4px; }
   pre { background:#0f1115; border:1px solid var(--rand); border-radius:8px; padding:10px 12px; overflow:auto;
         white-space:pre; font:13px/1.45 Consolas, "Cascadia Mono", monospace; margin:8px 0; }
@@ -108,8 +124,19 @@ async function listeLaden() {
   const l = $("#liste"); l.innerHTML = "";
   for (const p of projekte) {
     const box = document.createElement("div"); box.className = "projekt";
-    box.innerHTML = '<div><span>' + esc(p.name) + '</span><button class="neu" title="Neues Gespräch in ' + esc(p.name) + '">+</button></div>';
-    box.querySelector("button").onclick = () => neuesGespraech(p.id);
+    box.innerHTML = '<div><span>' + esc(p.name) + '</span>'
+      + (p.name === "Jarvis" ? "" : '<button class="neu weg" title="Projekt ' + esc(p.name) + ' ablegen">−</button>')
+      + '<button class="neu" title="Neues Gespräch in ' + esc(p.name) + '">+</button></div>';
+    box.querySelector("button.neu:not(.weg)").onclick = () => neuesGespraech(p.id);
+    const weg = box.querySelector("button.weg");
+    if (weg) weg.onclick = async () => {
+      const n = p.gespraeche.length;
+      if (!confirm("Projekt „" + p.name + "“" + (n ? " mit " + n + (n === 1 ? " Gespräch" : " Gesprächen") : "")
+                   + " ablegen?\n\nEs wird nur ausgeblendet, nicht gelöscht. Zurückholen: einfach ein neues Projekt mit demselben Namen anlegen.")) return;
+      try { await api("/api/projekt/ablegen", { id: p.id }); } catch (e) { alert(e.message); return; }
+      if (aktuell && aktuell.projekt === p.name) { aktuell = null; $("#titel").textContent = "Kein Gespräch gewählt"; $("#ablegen").hidden = true; $("#verlauf").innerHTML = ""; }
+      await listeLaden();
+    };
     for (const g of p.gespraeche) {
       const e = document.createElement("div");
       e.className = "gespraech" + (aktuell && aktuell.id === g.id ? " aktiv" : "");
@@ -129,10 +156,48 @@ async function oeffnen(id, projekt, titel) {
   $("#verlauf").innerHTML = "";
   const nachrichten = await api("/api/gespraech/" + id);
   if (!nachrichten.length) $("#verlauf").innerHTML = '<div class="leer">Neues Gespräch in ' + esc(projekt) + ". Schreib einfach los.</div>";
-  for (const n of nachrichten) nachrichtZeigen(n.rolle, n.text);
+  let offen = null;
+  try { offen = (await api("/api/vorschlag/" + id)).vorschlag; } catch (e) {}
+  nachrichten.forEach((n, i) => {
+    // Steht der Vorschlag gerade als Kasten mit Knoepfen da, den gleichen Text nicht doppelt zeigen
+    if (offen && i === nachrichten.length - 1 && n.rolle === "jarvis" && n.text.includes("Vorgeschlagener Befehl")) {
+      const vorher = n.text.split("Vorgeschlagener Befehl")[0].trim();
+      if (vorher) nachrichtZeigen(n.rolle, vorher);
+      return;
+    }
+    nachrichtZeigen(n.rolle, n.text);
+  });
+  if (offen) vorschlagZeigen(offen);
   await listeLaden();
   $("#text").focus();
+  return nachrichten.length;
 }
+
+// 14.12.2026: Aufruf aus dem HA-Fenster (?gespraech=ID&warten=1): Gespraech direkt oeffnen und auf Claudes Antwort warten.
+async function direktOeffnen() {
+  const q = new URLSearchParams(location.search);
+  const id = parseInt(q.get("gespraech") || "", 10);
+  if (!id) return;
+  if (!projekte.length) projekte = await api("/api/projekte");
+  let projekt = "", titel = "";
+  for (const p of projekte) for (const g of p.gespraeche) if (g.id === id) { projekt = p.name; titel = g.titel; }
+  if (!projekt) return;
+  await oeffnen(id, projekt, titel);
+  if (q.get("warten") !== "1") return;
+  const seit = parseInt(q.get("seit") || "0", 10) * 1000;
+  const fertig = n => n.length && n[n.length - 1].rolle === "jarvis" && Date.parse(n[n.length - 1].zeit) >= seit;
+  if (fertig(await api("/api/gespraech/" + id))) return;
+  const hinweis = nachrichtZeigen("jarvis", "Claude denkt nach …");
+  const beginn = Date.now();
+  const uhr = setInterval(async () => {
+    if (Date.now() - beginn > 120000) { clearInterval(uhr); hinweis.remove(); return; }
+    try {
+      const n = await api("/api/gespraech/" + id);
+      if (fertig(n)) { clearInterval(uhr); await oeffnen(id, projekt, titel); }
+    } catch (e) {}
+  }, 1500);
+}
+
 
 async function neuesGespraech(pid) {
   const g = await api("/api/gespraech", { projekt_id: pid });
@@ -141,6 +206,61 @@ async function neuesGespraech(pid) {
 }
 
 let sendetGerade = false;
+// Schritt 4a (14.12.2026): Claude schlaegt einen Befehl vor, Alex entscheidet per Knopf. Ohne Ja wird nichts ausgefuehrt.
+function vorschlagZeigen(vs) {
+  const d = document.createElement("div");
+  d.className = "vorschlag";
+  d.innerHTML = '<div class="titel">Claude möchte diesen Befehl auf der Gedaechtnis-Server ausführen' + (vs.zweck ? ": " + esc(vs.zweck) : "") + '</div>'
+    + "<pre><code>" + esc(vs.befehl) + "</code></pre>"
+    + '<div class="knoepfe"><button class="ja"' + (vs.erlaubt ? "" : " disabled") + '>Ja, ausführen</button><button class="nein">Nein</button>'
+    + '<span class="hinweis">' + (vs.erlaubt ? "Nur lesend, läuft als eingeschränkter Benutzer." : "Gesperrt: " + esc(vs.grund)) + "</span></div>";
+  $("#verlauf").appendChild(d);
+  $("#verlauf").scrollTop = $("#verlauf").scrollHeight;
+  const [ja, nein] = d.querySelectorAll("button");
+  const entscheiden = async (antwortJa) => {
+    ja.disabled = true; nein.disabled = true;
+    d.querySelector(".hinweis").textContent = antwortJa ? "wird ausgeführt …" : "abgelehnt";
+    const warten = nachrichtZeigen("jarvis", "Jarvis fragt Claude weiter …");
+    try {
+      const a = await api("/api/befehl", { id: vs.id, ja: antwortJa });
+      warten.remove();
+      d.querySelector(".hinweis").textContent = antwortJa ? "ausgeführt" : "abgelehnt, nicht ausgeführt";
+      if (a.ausgefuehrt && a.ausgefuehrt.ergebnis != null) nachrichtZeigen("jarvis", "Ausgabe:\n```\n" + a.ausgefuehrt.ergebnis + "\n```");
+      nachrichtZeigen("jarvis", a.antwort, a.quellen);
+      if (a.vorschlag) vorschlagZeigen(a.vorschlag);
+    } catch (e) {
+      warten.querySelector(".inhalt").textContent = "Fehler: " + e.message;
+    }
+  };
+  ja.onclick = () => entscheiden(true);
+  nein.onclick = () => entscheiden(false);
+}
+
+// 14.12.2026: Erfahrung aus Claudes Antwort, kommt nur nach Alex' Klick ins Gedaechtnis
+function erfahrungZeigen(e) {
+  if (document.querySelector('[data-erf="' + e.nr + '"]')) return;
+  const d = document.createElement("div");
+  d.className = "erfahrung"; d.dataset.erf = e.nr;
+  d.innerHTML = '<div class="titel">Soll Jarvis sich das merken?</div><div class="satz">' + esc(e.text) + '</div>'
+    + '<button class="ja">Ins Gedächtnis</button><button class="nein">Verwerfen</button><span class="hinweis"></span>';
+  $("#verlauf").appendChild(d);
+  $("#verlauf").scrollTop = $("#verlauf").scrollHeight;
+  const [ja, nein] = d.querySelectorAll("button");
+  const entscheiden = async (antwortJa) => {
+    ja.disabled = nein.disabled = true;
+    try {
+      const a = await api("/api/erfahrung", { nr: e.nr, ja: antwortJa });
+      d.querySelector(".hinweis").textContent = a.gemerkt ? "gemerkt als Nr. " + a.nr + ", verknüpft mit Projekt " + a.projekt : "verworfen";
+    } catch (f) { d.querySelector(".hinweis").textContent = "Fehler: " + f.message; }
+  };
+  ja.onclick = () => entscheiden(true);
+  nein.onclick = () => entscheiden(false);
+}
+setInterval(async () => {
+  if (!aktuell || document.hidden) return;
+  try { const o = await api("/api/erfahrung/" + aktuell.id); for (const e of o.offen) erfahrungZeigen(e); } catch (e) {}
+}, 3000);
+
 async function senden(ev) {
   if (ev) ev.preventDefault();
   if (sendetGerade || !aktuell) return;
@@ -162,6 +282,7 @@ async function senden(ev) {
       const a = await api("/api/nachricht", { gespraech_id: aktuell.id, text });
       warten.remove();
       nachrichtZeigen("jarvis", a.antwort, a.quellen);
+      if (a.vorschlag) vorschlagZeigen(a.vorschlag);
       await listeLaden();
     } catch (e) {
       warten.querySelector(".inhalt").textContent = "Fehler: " + e.message;
@@ -255,7 +376,7 @@ $("#erinnerung").onclick = async () => {
   try { await api("/api/erinnerung", {}); $("#erinnerung").textContent = "✓ Bestätigt"; }
   catch (e) { alert("Fehler: " + e.message); }
 };
-listeLaden().catch(e => { $("#liste").textContent = "Fehler: " + e.message; });
+listeLaden().then(direktOeffnen).catch(e => { $("#liste").textContent = "Fehler: " + e.message; });
 </script>
 </body>
 </html>

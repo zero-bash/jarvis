@@ -10,6 +10,12 @@ Jarvis arbeitet als **Vorschalter vor einer großen KI**. Das kleine lokale Mode
 
 Für Home Assistant gibt es bereits offizielle Integrationen großer Anbieter. Dort trägt man den API-Schlüssel ein, und jede Frage geht hinaus und wird bezahlt. Diese Integrationen haben keine Weiche, kein lokales Gedächtnis und keinen Ja/Nein-Knopf. Geplant ist, den Mittler später als **installierbaren Baustein** anzubieten: Schlüssel eintragen, Anbieter wählen, fertig. Gedächtnis und Regeln bleiben gleich, der Anbieter ist austauschbar. So können andere ihn nachrüsten, ohne an der Konsole zu basteln.
 
+## 2026-12-14 – Zeitmessung und Einbindung des Mittlers
+- **Mittler eingebunden:** Proxy (Weiche, Rückblick), Chatseite (Ja/Nein-Kasten, Fenster-Signal, Erfahrungs-Kasten „Ins Gedächtnis / Verwerfen“, Projekte ablegen) und Overlay (Fenster öffnet sich sofort über Home Assistant).
+- **Zeitmessung je Station** (Idee aus einem Zweitgutachten): Der Satellit meldet Whisper, Denken bis zum ersten Wort, Denken gesamt, Stimme und Zeit bis zum Ton; der Proxy misst Gedächtnissuche und erstes Wort des Modells. Monotone Zeitstempel, nur Zahlen, `proxy/zeitmessung_auswerten.py` gibt jeden Abend Anzahl, Durchschnitt, Median und 95. Perzentil aus. Dafür braucht die Satelliten-Karte eine Zeile: vor ihrem Ereignis-`switch` wird `window.__jzeit(ereignis, daten)` aufgerufen.
+- **Lasttest auf der RTX 3060 (12 GB):** Sprachmodell mit über 7.000 Token Eingabe, Whisper und 20 Embeddings gleichzeitig → Spitze **10,3 von 12 GB**, 100 % Last, 170 W, 68 °C. Die Reserve von rund 2 GB hält.
+- **Entwicklungsziel festgelegt:** Alles muss auf einer bezahlbaren 12-GB-Karte laufen; für Fachfragen gibt es den Mittler statt teurerer Hardware.
+
 ## 2026-12-14 – Der Mittler: Jarvis fragt eine große KI, nur wenn es nötig ist
 
 **Idee:** Das kleine lokale Modell bleibt der Chef im Haus. Nur schwere Technikfragen (Programmieren, Befehle, Mathe, Zustand der eigenen Rechner) gehen an ein großes Modell, hier Claude über die offizielle API. Alles andere bleibt zu Hause und kostet nichts.
@@ -23,7 +29,7 @@ Für Home Assistant gibt es bereits offizielle Integrationen großer Anbieter. D
 - **Erfahrungsgedächtnis:** Nach jeder Antwort formuliert das lokale Modell höchstens einen Merksatz, zum Beispiel welche Version genutzt wird und wie der Befehl dort heißt. Der Satz ist zunächst **ungültig**. Erst ein Klick auf „Ins Gedächtnis“ macht ihn gültig und verknüpft ihn mit dem Projekt. So lernt das System nur, was der Mensch abgesegnet hat.
 - Grundsatz dahinter: **Sicherheit vor Effizienz. Effizienz ist der Wunsch, Sicherheit ist die Pflicht.**
 
-Hinweis: In diesem Stand liegen die beiden Bausteine als Dateien bei. Die Einbindung in Proxy und Chatseite folgt mit dem nächsten Code-Abgleich.
+Eingebunden in Proxy, Chatseite und Overlay (siehe Eintrag „Zeitmessung und Einbindung“).
 
 ## 2026-12-14 – Größeres Sprachmodell
 - **qwen3:8b statt qwen3:4b-instruct** auf derselben RTX 3060 (12 GB), merklich flüssiger und genauer. Alle Teile nutzen dasselbe Modell mit demselben Kontext, sonst lädt Ollama bei jedem Wechsel neu.

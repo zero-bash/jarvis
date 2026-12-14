@@ -15,6 +15,8 @@ corrections you made, decisions and their outcomes are forgotten. JARVIS tries a
 - entries are **switched off, not deleted**, so the history stays traceable,
 - the assistant is meant as an **extension of the human – a "third arm"**, not a digital person.
 
+**Built for households, not data centres.** A fixed design goal: speech recognition, the local language model and the memory run reliably on **one affordable 12 GB graphics card** (reference: RTX 3060, measured under full load: 10.3 of 12 GB). For hard technical questions an optional **mediator** can call a large AI – only the single question leaves the house, the memory stays at home. Instead of buying bigger hardware: measure first, then optimise.
+
 The research question behind it: *Does a structured, personal experience memory measurably help an AI make better
 decisions, avoid repeated mistakes and recognise connections more reliably?* A simple with/without-memory comparison
 is planned and will be published here.

@@ -15,6 +15,8 @@ Korrekturen, Entscheidungen und ihre Folgen – alles ist beim nächsten Mal ver
 - Einträge werden **abgeschaltet statt gelöscht**, damit die Geschichte nachvollziehbar bleibt,
 - die KI soll den Menschen **erweitern – wie ein dritter Arm** – und keine digitale Person sein.
 
+**Gebaut für Privathaushalte, nicht fürs Rechenzentrum.** Festes Entwicklungsziel: Spracherkennung, lokales Sprachmodell und Gedächtnis laufen zuverlässig auf **einer bezahlbaren Grafikkarte mit 12 GB** (Referenz: RTX 3060, unter Volllast gemessen: 10,3 von 12 GB). Für schwere Fachfragen schaltet ein **Mittler** auf Wunsch eine große KI dazu – nur die einzelne Frage geht hinaus, das Gedächtnis bleibt zu Hause. Statt teurerer Hardware gilt: erst messen, dann optimieren.
+
 Die Forschungsfrage dahinter: *Kann eine KI mit einem strukturierten, persönlichen Erfahrungsgedächtnis nachweislich
 bessere Entscheidungen treffen, wiederkehrende Fehler vermeiden und Zusammenhänge zuverlässiger erkennen?*
 Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier veröffentlicht.

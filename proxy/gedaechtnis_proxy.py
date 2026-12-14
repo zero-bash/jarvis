@@ -25,6 +25,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 import jarvis  # noqa: E402  (nutzt .env, Datenbank und Ollama-Adresse von jarvis.py)
 import termine
 import taegliche_erinnerung
+import mittler   # 2026-12-14: Weiche vor einer grossen KI (siehe mittler.py)
 
 LAUSCHEN = ("0.0.0.0", 11435)
 ERLAUBT = {"127.0.0.1", os.environ.get("HA_IP", "192.168.1.10")}
@@ -1409,6 +1410,15 @@ def anreichern(anfrage):
         nutzer[-1]["content"] += ("\n\n(Anweisung vom System, nicht von Alex: " + befehl
                                   + "\nNenne die neuen und bestätigten Erinnerungen konkret mit Inhalt. "
                                   "Beginne die Antwort nicht mit dem Wort Tatsache.)")
+    if nachrichten[-1] is nutzer[-1] and mittler.RUECKBLICK.search(text) and not fremd and not streamer():
+        try:   # 2026-12-14: "Wo waren wir?" / "Was hat Claude gesagt?" -> aus dem Chat beantworten, ohne grosse KI
+            _rb = mittler.chat_rueckblick(text)
+            if _rb:
+                nutzer[-1]["content"] += ("\n\n(Auszug aus dem Chat, aelteste zuerst, neueste zuletzt:\n" + _rb
+                                          + "\nBeantworte die Frage nur aus diesem Auszug, in zwei bis drei Saetzen: worum ging es zuletzt und was kam heraus. "
+                                          "Lies keinen Code und keine Befehle vor, sag hoechstens, dass sie im Chat stehen. Erfinde nichts dazu. Ruf kein Werkzeug auf.)")
+        except Exception as fehler:
+            print(f"Rueckblick fehlgeschlagen: {fehler}", flush=True)
     if naehe and nachrichten[-1] is nutzer[-1]:
         nutzer[-1]["content"] += ("\n\n(Aus deinem Gedaechtnis, nur nutzen wenn es genau die Frage beantwortet:\n"
                                   + "\n".join(f"- {ueber_nutzer(t[1])}" for t in naehe) + ")")
@@ -1509,6 +1519,8 @@ class Vermittler(BaseHTTPRequestHandler):
             self.send_error(403, "Nicht erlaubt")
             return
         TEST.an = self.client_address[0] == "127.0.0.1"
+        self._t0 = time.monotonic()   # 2026-12-14 Zeitmessung
+        self._t_vorbereitet = None
         self._quelle_ok = True
         fund = None
         zwang = None
@@ -1532,9 +1544,24 @@ class Vermittler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     return
                 aendern = kalender_vorbereiten(daten)
+                if not aendern:   # 2026-12-14 Mittler: schwere Technikfragen gehen an die grosse KI, das Fenster oeffnet sich sofort
+                    try:
+                        _letzte = (daten.get("messages") or [{}])[-1]
+                        if _letzte.get("role") == "user" and isinstance(_letzte.get("content"), str):
+                            _w, _ = sprecher()
+                            if mittler.pruefen(_letzte["content"], _w, streamer()) == "gross":
+                                _frage = _letzte["content"].split("\n\n(")[0].strip()
+                                _vor = mittler.sprach_frage(_frage)
+                                print(f"Mittler: Antwort der grossen KI: {_vor[:120]}", flush=True)
+                                self.senden(200, {"Content-Type": "application/x-ndjson" if daten.get("stream", True) else "application/json"},
+                                            [fertige_antwort(daten, _vor)], None)
+                                return
+                    except Exception as fehler:
+                        print(f"Mittler: Fehler {fehler}", flush=True)
                 fund = internetfrage(daten)
                 zwang = None if aendern else zwangsfrage(daten)
                 angereichert = anreichern(daten)
+                self._t_vorbereitet = time.monotonic()
                 fertig = angereichert.pop("_fertig", None)
                 if fertig == STILL:
                     print("Befehl erledigt, Jarvis bleibt still", flush=True)
@@ -1606,7 +1633,10 @@ class Vermittler(BaseHTTPRequestHandler):
         roh = b""
         puffer = b""
         stand = {"rest": "", "weiter": gespraech(), "quelle_ok": getattr(self, "_quelle_ok", True)}
+        _erstes = None
         for stueck in stuecke:
+            if _erstes is None and stueck.strip():
+                _erstes = time.monotonic()
             puffer += stueck
             *zeilen, puffer = puffer.split(b"\n")
             for zeile in zeilen:
@@ -1617,6 +1647,18 @@ class Vermittler(BaseHTTPRequestHandler):
         if puffer:
             self.wfile.write(emoji_weg(puffer, stand))
             self.wfile.flush()
+        try:   # 2026-12-14 Zeitmessung je Station (nur mitschreiben), Auswertung: zeitmessung_auswerten.py
+            t0 = getattr(self, "_t0", None)
+            if t0 is not None and not TEST.an and self.path.startswith("/api/chat"):
+                _tv = getattr(self, "_t_vorbereitet", None)
+                eintrag = {"zeit": datetime.now().isoformat(timespec="seconds"), "art": "proxy",
+                           "vorbereitung_ms": round((_tv - t0) * 1000) if _tv else None,
+                           "modell_erstes_wort_ms": round((_erstes - (_tv or t0)) * 1000) if _erstes else None,
+                           "gesamt_ms": round((time.monotonic() - t0) * 1000)}
+                with open(os.path.expanduser("~/jarvis/zeitmessung.jsonl"), "a", encoding="utf-8") as f:
+                    f.write(json.dumps(eintrag) + "\n")
+        except Exception as fehler:
+            print(f"Zeitmessung: {fehler}", flush=True)
         if fund:
             try:
                 internetfund_merken(fund[0], fund[1], roh)

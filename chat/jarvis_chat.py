@@ -7,6 +7,7 @@ damit Jarvis sie später in jedem Projekt wiederfinden kann.
 """
 import json
 import os
+import threading
 import re
 import time
 import sys
@@ -22,6 +23,7 @@ sys.path.insert(0, str(ORDNER.parent))
 import jarvis  # noqa: E402
 import taegliche_erinnerung  # noqa: E402
 import gehirn  # noqa: E402
+import mittler  # noqa: E402  (14.12.2026: Programmierfragen an Claude)
 
 LAUSCHEN = ("127.0.0.1", 8096)
 VERLAUF_LAENGE = 20
@@ -401,6 +403,24 @@ SELBSTBILD = ("Diese Frage richtet sich an dich selbst, nicht an Alex. Du bist J
               "erinnerst an Termine und lernst Alex dabei besser kennen. Seit dem 11.12.2026 hast du ein Aussehen: dein Gehirn, eine leuchtende Wolke aus Punkten, jeder Punkt eine deiner echten Erinnerungen; sie leuchtet auf, wenn du zuhörst, denkst und sprichst. Die Idee stammt von Max, der einer KI kein Gesicht geben wollte, und Alex findet, es sieht richtig gut aus. Fragt jemand, wie du aussiehst, beschreibe dein Gehirn. Du hast keine Kamera und siehst niemanden, also mach keine Bemerkungen über das Aussehen anderer. Antworte kurz und stelle gern eine Gegenfrage.")
 
 
+
+def claude_antwort(gid, a):
+    """Antwort von Claude speichern; schlaegt Claude einen Befehl vor, bekommt die Seite einen Ja/Nein-Knopf (Schritt 4a)."""
+    mittler.CLAUDE_GESPRAECHE[gid] = time.time()
+    text = a.get("text") or ""
+    vs = a.get("vorschlag")
+    gespeichert = text
+    if vs:
+        gespeichert = (text + "\n\n" if text else "") + "Vorgeschlagener Befehl (" + vs["zweck"] + "):\n```\n" + vs["befehl"] + "\n```"
+        if not text:
+            text = "Ich würde dafür gern einen Befehl ausführen."
+    if gespeichert:
+        nachricht_speichern(gid, "jarvis", gespeichert)
+    if not vs and gespeichert:   # 14.12.2026: fertige Antwort -> Erfahrung vorschlagen (lokal, im Hintergrund)
+        threading.Thread(target=mittler.erfahrung_ableiten, args=(gid,), daemon=True).start()
+    return {"antwort": text, "quellen": ["Claude"], "vorschlag": vs}
+
+
 def antworten(gid, text):
     with db() as v:
         zeile = v.execute("SELECT g.projekt_id, p.name FROM chat_gespraeche g JOIN chat_projekte p ON p.id = g.projekt_id "
@@ -414,7 +434,26 @@ def antworten(gid, text):
     vektor = nachricht_speichern(gid, "alex", text)
     if erste:
         with db() as v:
-            v.execute("UPDATE chat_gespraeche SET titel = %s WHERE id = %s", (kurz(text.splitlines()[0], 60), gid))
+            v.execute("UPDATE chat_gespraeche SET titel = %s WHERE id = %s AND titel <> %s",
+                      (kurz(text.splitlines()[0], 60), gid, mittler.CHAT_TITEL))
+
+    # 14.12.2026 Alex: Programmierung, SSH, Befehle, Mathe gehen automatisch an Claude; Antwort woertlich, Code unveraendert
+    try:
+        if mittler.einstellung() == "an":
+            ziel, grund = mittler.weiche(text, haende=True)
+            folge = time.time() - mittler.CLAUDE_GESPRAECHE.get(gid, 0) < mittler.FOLGE_SEKUNDEN
+            if ziel != "gross" and folge and grund != "sonst" and not grund.startswith("Mathe"):
+                folge = False   # klares Alltagsthema (Wetter, Termine ...) bleibt bei Jarvis
+            if ziel == "gross" or folge:
+                frage = text
+                if folge:
+                    grund = grund if ziel == "gross" else "Rueckfrage"
+                    bisher = "\n\n".join(("Alex: " if r == "alex" else "Du: ") + t[:4000] for r, t in verlauf[-4:])
+                    frage = "Bisheriges Gespraech:\n" + bisher + "\n\nNeue Nachricht von Alex: " + text
+                print(f"Mittler (Textchat): an Claude - {grund}", flush=True)
+                return claude_antwort(gid, mittler.gespraech([{"role": "user", "content": frage}], "Textchat " + grund, gid))
+    except Exception as fehler:
+        print(f"Mittler (Textchat): Fehler {fehler}", flush=True)
 
     teile = [SYSTEM, f"Aktuelles Projekt: {pname}. Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}."]
     quellen = []
@@ -529,6 +568,8 @@ GEHIRN_ANZEIGE = {"zustand": "ruhe", "zeit": 0.0}   # für den PC-Wächter: Sate
 
 class Seite(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
+        if ("/api/fenster" in (format % args) or "GET /api/erfahrung/" in (format % args) or "/api/zeitmessung" in (format % args)) and (" 200 " in (format % args) or " 204 " in (format % args)):
+            return   # 14.12.: Abfrage alle 1,5 s nicht protokollieren
         print(f"{self.address_string()} {format % args}", flush=True)
 
     def json_senden(self, daten, status=200):
@@ -542,7 +583,7 @@ class Seite(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
-            if self.path in ("/", "/index.html"):
+            if self.path.split("?")[0] in ("/", "/index.html"):
                 roh = (ORDNER / "index.html").read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -582,6 +623,23 @@ class Seite(BaseHTTPRequestHandler):
                 self.json_senden(gehirn.profile())
             elif self.path == "/api/projekte":
                 self.json_senden(projekte_liste())
+            elif self.path.split("?")[0] == "/api/fenster":
+                # 14.12.2026: die HA-Anzeige fragt alle 2 s, ob ein Claude-Gespraech als Fenster aufgehen soll (nur Nummer und Gespraech)
+                roh = json.dumps(mittler.fenster_lesen()).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(roh)))
+                self.send_header("Cache-Control", "no-store")
+                herkunft = self.headers.get("Origin", "")
+                if herkunft in ("https://192.168.1.10", "https://homeassistant.local"):
+                    self.send_header("Access-Control-Allow-Origin", herkunft)
+                    self.send_header("Vary", "Origin")
+                self.end_headers()
+                self.wfile.write(roh)
+            elif m := re.fullmatch(r"/api/erfahrung/(\d+)", self.path):
+                self.json_senden({"offen": mittler.erfahrungen_offen(int(m[1]))})
+            elif m := re.fullmatch(r"/api/vorschlag/(\d+)", self.path):
+                self.json_senden({"vorschlag": mittler.offener_vorschlag(int(m[1]))})
             elif m := re.fullmatch(r"/api/gespraech/(\d+)", self.path):
                 with db() as v:
                     zeilen = v.execute("SELECT rolle, text, zeit FROM chat_nachrichten WHERE gespraech_id = %s ORDER BY id",
@@ -600,6 +658,27 @@ class Seite(BaseHTTPRequestHandler):
             self.json_senden({"fehler": "Interner Fehler"}, 500)
 
     def do_POST(self):
+        if self.path == "/api/zeitmessung":
+            # 14.12.2026: Zeitmessung je Station vom Satelliten (sendBeacon, nur von Home Assistant, nur Zahlen)
+            if self.headers.get("Origin") not in ("https://192.168.1.10", "https://homeassistant.local"):
+                self.send_error(403, "Nicht erlaubt")
+                return
+            try:
+                laenge = min(int(self.headers.get("Content-Length", 0)), 2000)
+                d = json.loads(self.rfile.read(laenge) or b"{}")
+                eintrag = {"zeit": datetime.now().isoformat(timespec="seconds"), "art": "satellit"}
+                for k in ("whisper_ms", "denken_bis_erstes_wort_ms", "denken_gesamt_ms", "stimme_ms", "bis_ton_ms"):
+                    v = d.get(k)
+                    eintrag[k] = int(v) if isinstance(v, (int, float)) and 0 <= v < 600000 else None
+                eintrag["text"] = str(d.get("text", ""))[:80]
+                with open(os.path.expanduser("~/jarvis/zeitmessung.jsonl"), "a", encoding="utf-8") as f:
+                    f.write(json.dumps(eintrag, ensure_ascii=False) + "\n")
+            except Exception as fehler:
+                print(f"Zeitmessung nicht lesbar: {fehler}", flush=True)
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin"))
+            self.end_headers()
+            return
         if self.headers.get("X-Jarvis") != "1":
             self.send_error(403, "Nicht erlaubt")
             return
@@ -622,6 +701,18 @@ class Seite(BaseHTTPRequestHandler):
                 with db() as v:
                     v.execute("INSERT INTO chat_projekte(name) VALUES (%s) ON CONFLICT (name) DO UPDATE SET aktiv = true", (name,))
                 self.json_senden({"ok": True})
+            elif self.path == "/api/projekt/ablegen":
+                # 14.12.2026: Projekt ausblenden (nicht loeschen). "Jarvis" bleibt immer, dort landen Claudes Antworten.
+                pid = int(daten["id"])
+                with db() as v:
+                    z = v.execute("SELECT name FROM chat_projekte WHERE id = %s AND aktiv", (pid,)).fetchone()
+                    if not z:
+                        raise ValueError("Projekt nicht gefunden")
+                    if z[0] == "Jarvis":
+                        raise ValueError("Das Projekt Jarvis bleibt, dort legt Jarvis Claudes Antworten ab.")
+                    v.execute("UPDATE chat_projekte SET aktiv = false WHERE id = %s", (pid,))
+                print(f"Projekt abgelegt: {z[0]}", flush=True)
+                self.json_senden({"ok": True})
             elif self.path == "/api/gehirn/profil":
                 self.json_senden(gehirn.profil_speichern(daten))
             elif self.path == "/api/erinnerung":
@@ -636,6 +727,27 @@ class Seite(BaseHTTPRequestHandler):
                 with db() as v:
                     v.execute("UPDATE chat_gespraeche SET aktiv = false WHERE id = %s", (int(m[1]),))
                 self.json_senden({"ok": True})
+            elif self.path == "/api/erfahrung":
+                # 14.12.2026: Alex entscheidet per Klick, ob eine abgeleitete Erfahrung ins Gedaechtnis kommt
+                e = mittler.erfahrung_entscheiden(int(daten["nr"]), daten.get("ja") is True)
+                if e is None:
+                    raise ValueError("Dieser Vorschlag ist schon entschieden.")
+                self.json_senden(e)
+            elif self.path == "/api/befehl":
+                # Schritt 4a: Alex drueckt Ja oder Nein zu einem Befehlsvorschlag von Claude.
+                a = mittler.weiter(str(daten.get("id", "")), daten.get("ja") is True)
+                if a is None:
+                    raise ValueError("Dieser Vorschlag ist abgelaufen oder schon beantwortet.")
+                aus = a.get("ausgefuehrt") or {}
+                gid = a["gid"]
+                if aus.get("ergebnis") is not None:
+                    nachricht_speichern(gid, "jarvis", "Ausgeführt nach deinem Ja:\n```\n" + aus["befehl"] + "\n```\n```\n"
+                                        + aus["ergebnis"].replace("```", "'''") + "\n```")
+                else:
+                    nachricht_speichern(gid, "jarvis", "Nicht ausgeführt, du hast Nein gesagt: " + aus.get("befehl", ""))
+                antwort = claude_antwort(gid, a)
+                antwort["ausgefuehrt"] = aus
+                self.json_senden(antwort)
             elif self.path == "/api/nachricht":
                 text = str(daten.get("text", "")).strip()[:MAX_TEXT]
                 if not text:

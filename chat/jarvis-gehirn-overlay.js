@@ -120,3 +120,96 @@
   }, 1000);
   document.addEventListener("keydown", e => { if (e.key === "Escape") zeigen(false); });
 })();
+
+// Claude-Fenster (14.12.2026, Wunsch des Nutzers): Geht eine Sprachfrage an Claude, oeffnet sich sofort ein Chatfenster
+// ueber der Home-Assistant-Seite, direkt im richtigen Gespraech (Code gegenlesen, Ja/Nein nur per Knopf im Fenster).
+// Fragt nur eine Nummer und eine Gespraechs-Nummer ab; schliessen mit dem X oder der Esc-Taste.
+(() => {
+  if (window.__jarvisFenster1) return;
+  window.__jarvisFenster1 = true;
+  const BASIS = "https://192.168.1.30:8446";
+  let gesehen = null, fenster = null;
+  const stil = document.createElement("style");
+  stil.textContent = `
+    #jarvis-claude-fenster { position: fixed; inset: 4vh 4vw; z-index: 10020; display: flex; flex-direction: column;
+      background: #14161b; border: 1px solid #c9a227; border-radius: 12px; box-shadow: 0 10px 50px rgba(0,0,0,.7); overflow: hidden; }
+    #jarvis-claude-fenster .kopf { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: #1d1a10;
+      color: #e0c35a; font: 600 14px system-ui, sans-serif; }
+    #jarvis-claude-fenster .kopf button { margin-left: auto; background: none; border: 0; color: #e0c35a; font-size: 22px; cursor: pointer; }
+    #jarvis-claude-fenster iframe { flex: 1; width: 100%; border: 0; background: #14161b; }`;
+  document.head.appendChild(stil);
+  function zu() { if (fenster) { fenster.remove(); fenster = null; } }
+  function auf(gid, zeit) {
+    zu();
+    fenster = document.createElement("div");
+    fenster.id = "jarvis-claude-fenster";
+    const kopf = document.createElement("div");
+    kopf.className = "kopf";
+    kopf.textContent = "Claude über Jarvis";
+    const x = document.createElement("button");
+    x.textContent = "✕"; x.title = "Schließen"; x.onclick = zu;
+    kopf.appendChild(x);
+    const f = document.createElement("iframe");
+    f.src = BASIS + "/?gespraech=" + gid + "&warten=1&seit=" + zeit;
+    f.title = "Claude über Jarvis";
+    fenster.append(kopf, f);
+    document.body.append(fenster);
+  }
+  async function fragen() {
+    try {
+      const r = await fetch(BASIS + "/api/fenster", { cache: "no-store" });
+      const d = await r.json();
+      if (gesehen === null) { gesehen = d.nr; return; }   // beim Laden alte Signale nicht erneut oeffnen
+      if (d.nr > gesehen) {
+        gesehen = d.nr;
+        if (d.gid && Date.now() / 1000 - d.zeit < 180) auf(d.gid, d.zeit);
+      }
+    } catch (e) {}
+  }
+  fragen();
+  setInterval(fragen, 1500);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") zu(); });
+})();
+
+// Zeitmessung je Station (14.12.2026, Vorschlag aus einem Zweitgutachten): misst nur mit, aendert nichts am Ablauf.
+// Die Satelliten-Karte meldet jedes Ereignis an window.__jzeit; der Start der Tonausgabe wird ueber play() erfasst.
+(() => {
+  if (window.__jarvisZeit1) return;
+  window.__jarvisZeit1 = true;
+  const ZIEL = "https://192.168.1.30:8446/api/zeitmessung";
+  let lauf = null;
+  const jetzt = () => performance.now();
+  function senden() {
+    if (!lauf || lauf.gesendet || !lauf["stt-vad-end"]) return;
+    lauf.gesendet = true;
+    const t = lauf, d = (a, b) => (t[a] != null && t[b] != null) ? Math.round(t[b] - t[a]) : null;
+    const werte = {
+      whisper_ms: d("stt-vad-end", "stt-end"),
+      denken_bis_erstes_wort_ms: d("stt-end", "intent-progress"),
+      denken_gesamt_ms: d("stt-end", "intent-end"),
+      stimme_ms: d("intent-end", "tts-end"),
+      bis_ton_ms: d("stt-vad-end", "ton"),
+      text: (t.text || "").slice(0, 80)
+    };
+    try { navigator.sendBeacon(ZIEL, JSON.stringify(werte)); } catch (e) {}
+  }
+  window.__jzeit = (art, daten) => {
+    try {
+      if (art === "run-start") { lauf = { start: jetzt() }; return; }
+      if (!lauf) return;
+      if (lauf[art] == null) lauf[art] = jetzt();
+      if (art === "stt-end" && daten && daten.stt_output) lauf.text = daten.stt_output.text || "";
+      if (art === "run-end") setTimeout(senden, 15000);   // falls kein Ton kommt
+    } catch (e) {}
+  };
+  const altPlay = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...args) {
+    try {
+      if (lauf && lauf["tts-start"] != null && lauf.ton == null) {
+        lauf.ton = jetzt();
+        setTimeout(senden, 50);
+      }
+    } catch (e) {}
+    return altPlay.apply(this, args);
+  };
+})();
