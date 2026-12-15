@@ -416,6 +416,17 @@ def chat_rueckblick(frage, neueste=6, passende=4):
     return "\n".join(aus)
 
 
+def unbelegt(satz, verlauf, heute):
+    """15.12.2026: Merksatz enthielt ein erfundenes "Version 1.2". Zahlen, Versionen und Befehle muessen woertlich im Gespraech stehen."""
+    quelle = re.sub(r"\s+", " ", f"{verlauf} {heute}").lower()
+    zahlen_da = {x.replace(",", ".") for x in re.findall(r"\d+(?:[.,:]\d+)*", quelle)}
+    fehlt = [x for x in re.findall(r"\d+(?:[.,:]\d+)*", satz) if x.replace(",", ".") not in zahlen_da]
+    fehlt += [b for b in re.findall(r"`([^`]+)`", satz) if re.sub(r"\s+", " ", b).strip().lower() not in quelle]
+    if re.search(r"\bversion\b", satz, re.I) and not re.search(r"\bversion\b|\d+\.\d+", re.sub(r"\b\d+\.\d+\.\d{4}\b", "", quelle)):
+        fehlt.append("Version")
+    return fehlt
+
+
 def erfahrung_ableiten(gid):
     """Nach einer fertigen Claude-Antwort: hoechstens einen Erfahrungssatz vorschlagen (inaktiv, privat)."""
     try:
@@ -434,7 +445,7 @@ def erfahrung_ableiten(gid):
                      "Schreibe hoechstens EINEN kurzen deutschen Satz in Du-Form (du = Alex), der spaeter bei aehnlichen Fragen hilft: "
                      "zum Beispiel welche Version Alex nutzt, wie ein Befehl in dieser Version richtig geschrieben wird, oder ein Messwert mit Datum. "
                      f"Messwerte und Zustaende immer mit dem Datum {heute} versehen. Den wichtigsten Befehl woertlich uebernehmen. "
-                     "Der Satz muss ohne das Gespraech verstaendlich sein: nenne immer das Programm oder Spiel, die Version und den Rechner, falls bekannt. Keine Namen von Personen, keine Passwoerter, keine Vermutungen, nichts was nicht im Gespraech steht. "
+                     "Der Satz muss ohne das Gespraech verstaendlich sein: nenne das Programm oder Spiel und den Rechner. Eine Version nennst du nur, wenn sie im Gespraech woertlich steht, sonst laesst du sie weg. Jarvis ist der Assistent, kein Rechner. Keine Namen von Personen, keine Passwoerter, keine Vermutungen, nichts was nicht im Gespraech steht. "
                      "Steht nichts Dauerhaftes oder Nuetzliches drin, antworte nur mit dem Wort KEINE. Antworte nur mit dem Satz.")
         r = jarvis.requests.post(f"{jarvis.OLLAMA_URL}/api/chat", timeout=90, json={
             **jarvis.modell_felder(), "stream": False, "options": {"num_ctx": jarvis.KONTEXT, "temperature": 0.2},
@@ -443,6 +454,10 @@ def erfahrung_ableiten(gid):
         satz = re.sub(r"<think>.*?</think>", "", satz, flags=re.S).strip()
         if not satz or "KEINE" in satz.upper()[:12] or len(satz) > 400 or len(satz) < 15:
             print(f"Erfahrung: nichts Dauerhaftes in Gespraech {gid}", flush=True)
+            return
+        falsch = unbelegt(satz, verlauf, heute)
+        if falsch:
+            print(f"Erfahrung verworfen, nicht im Gespraech belegt {falsch}: {satz[:160]}", flush=True)
             return
         vektor = jarvis.einbetten(satz)
         with jarvis.verbinden() as v:
@@ -497,6 +512,60 @@ def erfahrung_entscheiden(nr, ja):
                           (nr, ziel, f"automatisch, Ähnlichkeit {aehnlich:.2f}"))
     print(f"Erfahrung Nr. {nr} von Alex bestaetigt, Projekt {projekt}, Anker {verknuepft}", flush=True)
     return {"ok": True, "gemerkt": True, "nr": nr, "projekt": projekt}
+
+
+# --- 15.12.2026: Widersprueche aus Traumphase. Nur Alex entscheidet per Knopf; nichts wird geloescht, nur stillgelegt, mit Rueckgaengig. ---
+WIDERSPRUCH_WAHL = ("neu gilt", "alt gilt", "beide stimmen", "beide falsch")   # 15.12.2026 Alex: "Das stimmt beides nicht"
+
+
+def widersprueche_offen():
+    """Offene Paare. TEST-Paare bleiben inaktiv (Jarvis nutzt sie nie), werden aber angezeigt."""
+    with jarvis.verbinden() as v:
+        zeilen = v.execute("SELECT w.id, w.grund, a.id, a.inhalt, a.datum, a.quelle, b.id, b.inhalt, b.datum, b.quelle FROM widersprueche w "
+                           "JOIN erinnerungen a ON a.id = w.alt_nr JOIN erinnerungen b ON b.id = w.neu_nr WHERE w.status = 'offen' "
+                           "AND ((a.aktiv AND b.aktiv) OR (a.quelle LIKE 'TEST%' AND b.quelle LIKE 'TEST%')) ORDER BY w.id").fetchall()
+    tag = lambda d: f"{d:%d.%m.%Y}" if d else ""
+    return [{"id": i, "grund": g or "", "test": str(aq or "").startswith("TEST"),
+             "alt": {"nr": an, "text": at, "datum": tag(ad)}, "neu": {"nr": bn, "text": bt, "datum": tag(bd)}}
+            for i, g, an, at, ad, aq, bn, bt, bd, bq in zeilen]
+
+
+def widerspruch_entscheiden(nr, wahl, richtig=""):
+    """Alex' Klick: Ueberholtes wird stillgelegt; bei 'beide falsch' kommt Alex' eigener Satz neu dazu. None, wenn schon entschieden."""
+    if wahl not in WIDERSPRUCH_WAHL:
+        raise ValueError("Unbekannte Auswahl.")
+    richtig = " ".join(str(richtig or "").split())[:1000] if wahl == "beide falsch" else ""
+    vektor = jarvis.einbetten(richtig) if richtig else None
+    with jarvis.verbinden() as v:
+        z = v.execute("UPDATE widersprueche SET status = %s, entschieden = now() WHERE id = %s AND status = 'offen' RETURNING alt_nr, neu_nr", (wahl, nr)).fetchone()
+        if not z:
+            return None
+        weg = {"neu gilt": [z[0]], "alt gilt": [z[1]], "beide falsch": [z[0], z[1]]}.get(wahl, [])
+        if weg:
+            v.execute("UPDATE erinnerungen SET aktiv = false WHERE id = ANY(%s)", (weg,))
+        ersatz = None
+        if richtig:
+            test = v.execute("SELECT 1 FROM erinnerungen WHERE id = %s AND quelle LIKE 'TEST%%'", (z[0],)).fetchone() is not None
+            ersatz = v.execute("INSERT INTO erinnerungen (inhalt, art, quelle, bedeutung, aktiv, privat) VALUES (%s, 'Tatsache', %s, %s::vector, %s, true) RETURNING id",
+                               (richtig, f"{'TEST ' if test else ''}Alex im Chat {datetime.now():%d.%m.%Y} (berichtigt Nr. {z[0]} und {z[1]})", vektor, not test)).fetchone()[0]
+            v.execute("UPDATE widersprueche SET ersatz_nr = %s WHERE id = %s", (ersatz, nr))
+    print(f"Widerspruch {nr}: Alex entscheidet '{wahl}', stillgelegt: {weg or 'nichts'}, neu: {ersatz or 'nichts'}", flush=True)
+    return {"ok": True, "stillgelegt": weg, "ersatz": ersatz}
+
+
+def widerspruch_zurueck(nr):
+    with jarvis.verbinden() as v:
+        z = v.execute("SELECT alt_nr, neu_nr, status, ersatz_nr FROM widersprueche WHERE id = %s AND status = ANY(%s) FOR UPDATE", (nr, list(WIDERSPRUCH_WAHL))).fetchone()
+        if not z:
+            return None
+        wieder = {"neu gilt": [z[0]], "alt gilt": [z[1]], "beide falsch": [z[0], z[1]]}.get(z[2], [])
+        if wieder:
+            v.execute("UPDATE erinnerungen SET aktiv = true WHERE id = ANY(%s) AND quelle NOT LIKE 'TEST%%'", (wieder,))
+        if z[3]:
+            v.execute("UPDATE erinnerungen SET aktiv = false WHERE id = %s", (z[3],))
+        v.execute("UPDATE widersprueche SET status = 'offen', entschieden = NULL, ersatz_nr = NULL WHERE id = %s", (nr,))
+    print(f"Widerspruch {nr}: Entscheidung von Alex zurueckgenommen", flush=True)
+    return {"ok": True}
 
 
 def projektstand_kurz(anzahl=3):

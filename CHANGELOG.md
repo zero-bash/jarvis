@@ -10,6 +10,23 @@ Jarvis arbeitet als **Vorschalter vor einer großen KI**. Das kleine lokale Mode
 
 Für Home Assistant gibt es bereits offizielle Integrationen großer Anbieter. Dort trägt man den API-Schlüssel ein, und jede Frage geht hinaus und wird bezahlt. Diese Integrationen haben keine Weiche, kein lokales Gedächtnis und keinen Ja/Nein-Knopf. Geplant ist, den Mittler später als **installierbaren Baustein** anzubieten: Schlüssel eintragen, Anbieter wählen, fertig. Gedächtnis und Regeln bleiben gleich, der Anbieter ist austauschbar. So können andere ihn nachrüsten, ohne an der Konsole zu basteln.
 
+## 2026-12-15 (2) – Schneller, ehrlicher Rückblick, Knöpfe für Widersprüche
+
+Heute hat der Nutzer alle fertig gemeldeten Bausteine einzeln per Stimme geprüft. Dabei kamen Fehler heraus, die kein automatischer Test gezeigt hatte.
+
+- **Rückblick ohne Erfindungen:** „Was haben wir gestern gemacht?“ beantwortete das Modell mit einer frei erfundenen Geburtstagsfeier. *Ursache:* Die richtigen Einträge waren gefunden, aber die Regel für Sport und Nachrichten reagierte auf das Wort „gestern“ und warf sie weg. *Jetzt:* Es zählen nur Einträge genau dieses Tages. Gibt es keine, sagt Jarvis das, ohne das Modell zu fragen. *Lehre:* Erfundenes landet im Verlauf und wird später als Tatsache weitererzählt, deshalb auch dort aufräumen.
+- **„Was habe ich dich heute gefragt?“** kommt wörtlich aus dem Sprach-Tagebuch, auf Wunsch zu einem Thema. Gäste bekommen keine Auskunft.
+- **Merksätze werden geprüft:** Das Modell hatte eine „Version 1.2“ erfunden, weil die Anweisung immer eine Version verlangte. Jetzt müssen Zahlen, Versionen und Befehle wörtlich im Gespräch stehen, sonst wird der Satz nicht vorgeschlagen.
+- **Knöpfe zur Traumphase:** Das Chatfenster zeigt widersprüchliche Erinnerungen mit „Neu gilt“, „Alt gilt“, „Beide stimmen“ und „Beides falsch“ (mit Feld für den richtigen Satz). Alles lässt sich rückgängig machen, gelöscht wird nichts.
+- **Vorspann umgeordnet:** Feste Regeln stehen vorn, Uhrzeit und Erinnerungen hinter der Frage. *Warum:* Ollama muss dann nur neu lesen, was sich geändert hat. *Ergebnis im Offline-Test:* Vorlauf 4,2 → 1,7 Sekunden, Antworten gleich gut.
+- **Einbettung auf dem Prozessor:** bge-m3 braucht dort rund 40 ms und verdrängt das Sprachmodell nicht mehr von der Grafikkarte.
+- **Grafikspeicher mit zwei Modellen auf einer 12-GB-Karte:** `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0` und `LLAMA_ARG_FIT_TARGET=512` bringen 36 von 37 Schichten auf die Karte.
+- **Lasttest mit der neuen Stimme:** sehr lange Anfrage (über 12.000 Token), Stimme und Einbettung gleichzeitig: Spitze 11,4 von 12 GB, 73 °C, kein Fehler. Diese Extremanfrage dauerte 41 Sekunden, im Alltag kommt sie so nicht vor.
+- **Sprache:** Nachfragen mit „sie“ oder „er“ beziehen sich auch auf Tiere und Dinge, Abkürzungen bleiben groß, vergangene Termine stehen in der Vergangenheit, „Exit“ beendet das Gespräch, Spielpläne werden in ganzen Sätzen vorgelesen.
+- **Anzeige:** Nach dem Neuladen der Satelliten-Seite blieb der Zustand auf „denken“ hängen und löste eine falsche Warnung aus. Behoben.
+
+**Beim Aktualisieren:** `database/ergaenzung.sql` noch einmal einspielen (neue Spalte für „Beides falsch“).
+
 ## 2026-12-15 – Zweite Grafikkarte, neue Stimme, Traumphase
 Der Code dazu ist enthalten: `proxy/gedaechtnis_proxy.py` (Wikipedia, Werkliste, Gastrolle), `proxy/traumphase.py`, `proxy/freie_termine.py`, `homeassistant/timer.yaml`. Neue Tabellen: `database/ergaenzung.sql` nach `schema.sql` einspielen.
 

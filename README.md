@@ -75,6 +75,9 @@ All changes with date and reason: [CHANGELOG.md](CHANGELOG.md) (German).
 | Doorbell and camera window | ✅ stable |
 | Speaker recognition (the ear) | ✅ running, thresholds still being tuned |
 | Chat page with dictation | ✅ stable |
+| Broker to a large AI, with a yes/no button for commands | ✅ checked on 2026-12-15, commands are read-only so far |
+| Look-back and voice diary | ✅ checked on 2026-12-15 |
+| Dream phase with buttons for contradictions | ✅ running since 2026-12-15, only one night of experience so far |
 | Brain view (memories as a point cloud) | 🛠️ in progress |
 | Sports/news search with no-fabrication guard | 🛠️ in progress (the small model still mixes up results) |
 | Browser satellite (Voice Satellite) | 🛠️ running, occasionally jumps to another page – the watchdog catches it |
@@ -123,7 +126,7 @@ Noticeably more fluent and accurate than the 4B model. Important: every part mus
 | | Minimum | Comfort (how it runs for us now) |
 |---|---|---|
 | GPUs | **one** with 12 GB (RTX 3060) | plus a **second one with at least 6 GB**, for us a GTX 1060 6 GB (about 30 to 40 € used) |
-| First card | LLM qwen3:8b, embeddings, Whisper | LLM qwen3:8b, embeddings, Qwen3-TTS voice (10.4 of 12 GB used) |
+| First card | LLM qwen3:8b, embeddings, Whisper | LLM qwen3:8b, Qwen3-TTS voice (11.4 of 12 GB used); embeddings run on the CPU |
 | Second card | – | Whisper large-v3-turbo |
 | Voice | Pocket TTS, needs no GPU | Qwen3-TTS, sounds more natural |
 | First sound of the voice | 0.07 s | 0.24 s |

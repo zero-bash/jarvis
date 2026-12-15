@@ -71,6 +71,9 @@ Alle Änderungen mit Datum und Begründung: [CHANGELOG.md](CHANGELOG.md).
 | Türklingel und Kamerafenster | ✅ läuft stabil |
 | Sprechererkennung (Ohr) | ✅ läuft, Schwellen werden noch justiert |
 | Chatseite mit Diktieren | ✅ läuft stabil |
+| Mittler zu einer großen KI, mit Ja/Nein-Knopf für Befehle | ✅ geprüft am 15.12.2026, Befehle dürfen bisher nur lesen |
+| Rückblick und Sprach-Tagebuch | ✅ geprüft am 15.12.2026 |
+| Traumphase mit Knöpfen für Widersprüche | ✅ läuft seit 15.12.2026, Erfahrung bisher aus einer Nacht |
 | Gehirn-Anzeige (Erinnerungen als Punktwolke) | 🛠️ in Arbeit |
 | Sport-/Nachrichtensuche mit Flunker-Sperre | 🛠️ in Arbeit (das kleine Modell bringt Ergebnisse noch durcheinander) |
 | Browser-Satellit (Voice Satellite) | 🛠️ läuft, springt gelegentlich auf eine andere Seite – Wächter fängt das ab |
@@ -119,7 +122,7 @@ Spürbar flüssiger und genauer als das 4B-Modell. Wichtig: Alle Teile müssen *
 | | Minimum | Komfort (so läuft es jetzt bei uns) |
 |---|---|---|
 | Grafikkarten | **eine** mit 12 GB (RTX 3060) | dazu eine **zweite mit mindestens 6 GB**, bei uns eine GTX 1060 6 GB (gebraucht etwa 30 bis 40 €) |
-| Erste Karte | Sprachmodell qwen3:8b, Einbettung, Whisper | Sprachmodell qwen3:8b, Einbettung, Stimme Qwen3-TTS (10,4 von 12 GB belegt) |
+| Erste Karte | Sprachmodell qwen3:8b, Einbettung, Whisper | Sprachmodell qwen3:8b, Stimme Qwen3-TTS (11,4 von 12 GB belegt); die Einbettung läuft auf dem Prozessor |
 | Zweite Karte | – | Whisper large-v3-turbo |
 | Stimme | Pocket-TTS, braucht keine Grafikkarte | Qwen3-TTS, klingt natürlicher |
 | Erster Ton der Stimme | 0,07 s | 0,24 s |

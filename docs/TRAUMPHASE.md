@@ -9,7 +9,7 @@ Einmal pro Nacht sieht das lokale Sprachmodell das Gedächtnis durch. Es macht n
 - Jede neue Erinnerung wird mit den drei ähnlichsten alten verglichen (Ähnlichkeit ab 0,75).
 - Das Modell beantwortet nur eine Frage: Widersprechen sich die beiden? Im Zweifel lautet die Antwort nein.
 - Das Datum muss mitgegeben werden. „Bis gestern Modell A“ und „seit heute Modell B“ ist kein Widerspruch, ohne Datum sieht es aber so aus.
-- Funde landen auf einer Liste. Welche Erinnerung gilt, entscheidet der Mensch.
+- Funde erscheinen im Chatfenster mit vier Knöpfen: „Neu gilt“, „Alt gilt“, „Beide stimmen“, „Beides falsch“. Bei „Beides falsch“ schreibt der Mensch den richtigen Satz selbst. Nichts wird gelöscht, jede Entscheidung lässt sich zurücknehmen.
 
 ## Teil 2: Schlussfolgerungen
 

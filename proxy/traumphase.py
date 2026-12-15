@@ -34,8 +34,8 @@ ANWEISUNG = ("Du pruefst ein persoenliches Gedaechtnis auf Widersprueche. Du bek
 def tabelle(v):
     v.execute("""CREATE TABLE IF NOT EXISTS widersprueche (
         id serial PRIMARY KEY, alt_nr int NOT NULL, neu_nr int NOT NULL, grund text, aehnlichkeit real,
-        status text NOT NULL DEFAULT 'offen' CHECK (status IN ('offen','neu gilt','alt gilt','beide stimmen','kein widerspruch')),
-        gefunden timestamptz NOT NULL DEFAULT now(), entschieden timestamptz, UNIQUE (alt_nr, neu_nr))""")
+        status text NOT NULL DEFAULT 'offen' CHECK (status IN ('offen','neu gilt','alt gilt','beide stimmen','beide falsch','kein widerspruch')),
+        gefunden timestamptz NOT NULL DEFAULT now(), entschieden timestamptz, ersatz_nr int, UNIQUE (alt_nr, neu_nr))""")
     v.execute("""CREATE TABLE IF NOT EXISTS traumphase_laeufe (
         id serial PRIMARY KEY, start timestamptz NOT NULL DEFAULT now(), ende timestamptz,
         geprueft int, gefunden int, bis_nr int)""")

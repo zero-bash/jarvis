@@ -25,6 +25,18 @@
   .erfahrung button { margin-right:8px; padding:5px 12px; border-radius:6px; border:0; cursor:pointer; }
   .erfahrung button.ja { background:#2e6da4; color:#fff; } .erfahrung button.nein { background:#3a2a2a; color:#ddd; }
   .erfahrung button:disabled { opacity:.5; cursor:default; }
+  #traum:empty { display:none; }
+  #traum { margin:12px 24px 0; padding:12px 16px; border:1px solid #7a62b8; border-radius:10px; background:#1f1a2e; max-height:55vh; overflow:auto; }
+  #traum .titel { color:#c3b1f2; font-size:13px; margin-bottom:8px; }
+  #traum .paar { display:flex; gap:12px; flex-wrap:wrap; }
+  #traum .karte { flex:1 1 260px; background:#171421; border-radius:8px; padding:8px 12px; overflow-wrap:anywhere; }
+  #traum .karte small { color:var(--leise); display:block; }
+  #traum .grund { color:var(--leise); font-size:13px; margin:8px 0; }
+  #traum button { margin:0 8px 4px 0; padding:6px 14px; border-radius:6px; border:0; cursor:pointer; background:#5a4894; color:#fff; }
+  #traum button.beide { background:#3a3f4b; }
+  #traum .eingabe { margin-top:8px; }
+  #traum .eingabe input { width:100%; padding:8px 10px; margin-bottom:8px; border-radius:6px; border:1px solid #7a62b8; background:#171421; color:var(--text); font:inherit; }
+  #traum button:disabled { opacity:.5; cursor:default; }
   .projekt button.weg:hover { color:#e57373; }
   .gespraech { padding:6px 16px 6px 26px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .gespraech:hover { background:#262a33; }
@@ -75,6 +87,7 @@
 </nav>
 <main>
   <div id="kopf"><span id="titel">Kein Gespräch gewählt</span><span class="rechts"><button class="zweit" id="erinnerung" title="Heutige tägliche Erinnerung als erledigt bestätigen">✓ Erinnerung erledigt</button> <button class="zweit" id="ablegen" hidden>Gespräch ablegen</button></span></div>
+  <div id="traum"></div>
   <div id="verlauf"><div class="leer">Wähle links ein Gespräch oder starte mit + ein neues in einem Projekt.</div></div>
   <div id="eingabe">
     <form id="formular">
@@ -260,6 +273,52 @@ setInterval(async () => {
   if (!aktuell || document.hidden) return;
   try { const o = await api("/api/erfahrung/" + aktuell.id); for (const e of o.offen) erfahrungZeigen(e); } catch (e) {}
 }, 3000);
+
+// 15.12.2026: Traumphase, widerspruechliche Erinnerungen. Entscheidet nur Alex; nichts wird geloescht.
+let traumSteht = false;
+function traumZeigen(liste) {
+  const k = $("#traum");
+  if (!liste.length) { k.textContent = ""; k.dataset.id = ""; return; }
+  const w = liste[0];
+  if (k.dataset.id === String(w.id) && k.dataset.zahl === String(liste.length)) return;
+  k.dataset.id = w.id; k.dataset.zahl = liste.length;
+  const karte = (name, x) => '<div class="karte"><small>' + name + ", Nr. " + x.nr + (x.datum ? " vom " + esc(x.datum) : "") + "</small>" + esc(x.text) + "</div>";
+  k.innerHTML = '<div class="titel">' + (w.test ? "TEST · " : "") + "Traumphase: Diese zwei Erinnerungen passen nicht zusammen. Was gilt?"
+    + (liste.length > 1 ? " (1 von " + liste.length + ")" : "") + '</div><div class="paar">' + karte("Alt", w.alt) + karte("Neu", w.neu) + "</div>"
+    + '<div class="grund">' + esc(w.grund) + "</div>"
+    + '<button data-w="neu gilt">Neu gilt</button><button data-w="alt gilt">Alt gilt</button><button class="beide" data-w="beide stimmen">Beide stimmen</button><button class="beide" data-w="beide falsch">Beides falsch</button><span class="hinweis"></span>'
+    + '<form class="eingabe" hidden><input maxlength="1000" placeholder="So ist es richtig (darf leer bleiben)"><button>Speichern</button><button type="button" class="beide">Abbrechen</button></form>';
+  const knoepfe = k.querySelectorAll("button"), hinweis = k.querySelector(".hinweis"), feld = k.querySelector(".eingabe"), richtig = feld.querySelector("input");
+  const entscheiden = async (wahl, name) => {
+    knoepfe.forEach(x => x.disabled = true); traumSteht = true;
+    try {
+      const a = await api("/api/widerspruch", { id: w.id, wahl: wahl, richtig: richtig.value });
+      k.innerHTML = '<div class="titel">Entschieden: ' + esc(name) + ". " + (a.stillgelegt.length ? "Nr. " + a.stillgelegt.join(" und ") + " stillgelegt, nicht gelöscht." : "Beide bleiben gültig.")
+        + (a.ersatz ? " Dein Satz ist gespeichert als Nr. " + a.ersatz + "." : "")
+        + '</div><button class="beide">Rückgängig</button><button>Fertig</button><span class="hinweis"></span>';
+      const [zurueck, fertig] = k.querySelectorAll("button");
+      const weiter = () => { traumSteht = false; k.dataset.id = ""; traumLaden(); };
+      fertig.onclick = weiter;
+      zurueck.onclick = async () => {
+        zurueck.disabled = fertig.disabled = true;
+        try { await api("/api/widerspruch", { id: w.id, zurueck: true }); weiter(); }
+        catch (f) { k.querySelector(".hinweis").textContent = "Fehler: " + f.message; fertig.disabled = false; }
+      };
+    } catch (f) { hinweis.textContent = "Fehler: " + f.message; knoepfe.forEach(x => x.disabled = false); traumSteht = false; }
+  };
+  k.querySelectorAll("button[data-w]").forEach(b => b.onclick = () => {
+    if (b.dataset.w !== "beide falsch") return entscheiden(b.dataset.w, b.textContent);
+    traumSteht = true; feld.hidden = false; richtig.focus();   // Anzeige beim Tippen nicht neu zeichnen
+  });
+  feld.onsubmit = ev => { ev.preventDefault(); entscheiden("beide falsch", "Beides falsch"); };
+  feld.querySelector("button[type=button]").onclick = () => { feld.hidden = true; traumSteht = false; };
+}
+async function traumLaden() {
+  if (traumSteht || document.hidden) return;
+  try { const o = await api("/api/widersprueche"); if (!traumSteht) traumZeigen(o.offen); } catch (e) {}
+}
+setInterval(traumLaden, 10000);
+traumLaden();
 
 async function senden(ev) {
   if (ev) ev.preventDefault();

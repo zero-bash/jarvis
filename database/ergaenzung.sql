@@ -26,11 +26,17 @@ CREATE TABLE IF NOT EXISTS public.widersprueche (
     grund text,
     aehnlichkeit real,
     status text NOT NULL DEFAULT 'offen'
-        CHECK (status IN ('offen', 'neu gilt', 'alt gilt', 'beide stimmen', 'kein widerspruch')),
+        CHECK (status IN ('offen', 'neu gilt', 'alt gilt', 'beide stimmen', 'beide falsch', 'kein widerspruch')),
     gefunden timestamptz NOT NULL DEFAULT now(),
     entschieden timestamptz,
+    ersatz_nr integer,
     UNIQUE (alt_nr, neu_nr)
 );
+-- Nachruesten auf bestehenden Installationen: vierter Knopf "Beides falsch" mit eigenem Satz
+ALTER TABLE public.widersprueche ADD COLUMN IF NOT EXISTS ersatz_nr integer;
+ALTER TABLE public.widersprueche DROP CONSTRAINT IF EXISTS widersprueche_status_check;
+ALTER TABLE public.widersprueche ADD CONSTRAINT widersprueche_status_check
+    CHECK (status IN ('offen', 'neu gilt', 'alt gilt', 'beide stimmen', 'beide falsch', 'kein widerspruch'));
 CREATE TABLE IF NOT EXISTS public.traumphase_laeufe (
     id serial PRIMARY KEY,
     start timestamptz NOT NULL DEFAULT now(),

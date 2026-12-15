@@ -51,7 +51,7 @@
 // Grundlage: Vorschau des Projekts (Canvas 2D, ohne Bibliothek). Punkte = echte Erinnerungen aus Jarvis' Gedächtnis.
 const cv = document.getElementById("cv"), ctx = cv.getContext("2d"), $ = s => document.querySelector(s);
 const S = { form:"gehirn", color:"#7fc65a", speed:1, glow:1, links:1, state:"ruhe", zeigen:false, pegel:0 };
-const FARBEN = [["Grogu-Grün","#7fc65a"],["Orange","#ff8a2a"],["Bernstein","#ffb347"],["Silberweiß","#dfe8f2"],["Eisblau","#6fd3ff"],
+const FARBEN = [["Grün","#7fc65a"],["Orange","#ff8a2a"],["Bernstein","#ffb347"],["Silberweiß","#dfe8f2"],["Eisblau","#6fd3ff"],
                 ["Violett","#b48cff"],["Türkis","#3fe0c0"],["Rosé","#ff8fb8"]];
 const WORTE = { ruhe:"", zuhoeren:"hört zu", denken:"denkt", sprechen:"spricht" };
 let W=0,H=0,pts=[],nb=[],edges=[],sprite=null,rgb=[127,198,90],idIndex=new Map(),erinnerungen=[],profile=[],person=null;

@@ -41,7 +41,8 @@ def verbinden():
 
 def einbetten(text):
     antwort = requests.post(f"{OLLAMA_URL}/api/embed",
-                            json={"model": EMBED_MODELL, "input": text}, timeout=120)
+                            json={"model": EMBED_MODELL, "input": text, "keep_alive": -1,
+                                  "options": {"num_gpu": 0}}, timeout=120)   # 15.12.2026: auf dem Prozessor (~40 ms), sonst verdraengt es das Sprachmodell von der Grafikkarte
     antwort.raise_for_status()
     zahlen = antwort.json()["embeddings"][0]
     return "[" + ",".join(str(z) for z in zahlen) + "]"

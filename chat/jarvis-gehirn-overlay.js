@@ -6,8 +6,9 @@
   if (window.__jarvisGehirn7) return;
   window.__jarvisGehirn7 = true;
   const melden = was => { try { fetch("https://192.168.1.30:8446/gesund?gehirn=" + was, { mode: "no-cors", cache: "no-store" }).catch(() => {}); } catch (e) {} };
-  melden("geladen-v11" + (location.pathname.startsWith("/voice-satellite") ? "-satellit" : "-andere-seite"));
+  melden("geladen-v12" + (location.pathname.startsWith("/voice-satellite") ? "-satellit" : "-andere-seite"));
   const ADRESSE = "https://192.168.1.30:8446/gehirn";
+  if (location.pathname.startsWith("/voice-satellite")) melden("ruhe");   // 15.12.2026: nach F5 ist der Satellit ruhig, sonst bleibt "denken" beim Waechter haengen
     const ZUSTAND = { listening: "zuhoeren", processing: "denken", speaking: "sprechen" };   // "connecting" bewusst nicht
   let huelle = null, rahmen = null, bereit = false, ausblenden = null, letzter = "ruhe", pegelUhr = null;
 
@@ -58,7 +59,7 @@
     if (!an) { clearInterval(pegelUhr); pegelUhr = null; }
   }
 
-  // Gesprochene Begruessung ("Ja?" in Peters Stimme), zufaellig eine von vier, direkt beim Weckwort
+  // Gesprochene Begruessung ("Ja?" in der Stimme des Assistenten), zufaellig eine von vier, direkt beim Weckwort
   const GRUESSE = ["jp_3.mp3", "jp_4.mp3", "jp_5.mp3", "jp_6.mp3"];
   let letzteAktiv = 0;
   function gruessen() {

@@ -568,7 +568,7 @@ GEHIRN_ANZEIGE = {"zustand": "ruhe", "zeit": 0.0}   # für den PC-Wächter: Sate
 
 class Seite(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
-        if ("/api/fenster" in (format % args) or "GET /api/erfahrung/" in (format % args) or "/api/zeitmessung" in (format % args)) and (" 200 " in (format % args) or " 204 " in (format % args)):
+        if ("/api/fenster" in (format % args) or "GET /api/erfahrung/" in (format % args) or "GET /api/widersprueche" in (format % args) or "/api/zeitmessung" in (format % args)) and (" 200 " in (format % args) or " 204 " in (format % args)):
             return   # 14.12.: Abfrage alle 1,5 s nicht protokollieren
         print(f"{self.address_string()} {format % args}", flush=True)
 
@@ -638,6 +638,8 @@ class Seite(BaseHTTPRequestHandler):
                 self.wfile.write(roh)
             elif m := re.fullmatch(r"/api/erfahrung/(\d+)", self.path):
                 self.json_senden({"offen": mittler.erfahrungen_offen(int(m[1]))})
+            elif self.path == "/api/widersprueche":
+                self.json_senden({"offen": mittler.widersprueche_offen()})
             elif m := re.fullmatch(r"/api/vorschlag/(\d+)", self.path):
                 self.json_senden({"vorschlag": mittler.offener_vorschlag(int(m[1]))})
             elif m := re.fullmatch(r"/api/gespraech/(\d+)", self.path):
@@ -732,6 +734,13 @@ class Seite(BaseHTTPRequestHandler):
                 e = mittler.erfahrung_entscheiden(int(daten["nr"]), daten.get("ja") is True)
                 if e is None:
                     raise ValueError("Dieser Vorschlag ist schon entschieden.")
+                self.json_senden(e)
+            elif self.path == "/api/widerspruch":
+                # 15.12.2026: Widerspruch aus der Traumphase, nur Alex entscheidet per Klick
+                nr = int(daten["id"])
+                e = mittler.widerspruch_zurueck(nr) if daten.get("zurueck") is True else mittler.widerspruch_entscheiden(nr, str(daten.get("wahl", "")), daten.get("richtig", ""))
+                if e is None:
+                    raise ValueError("Dieser Widerspruch ist schon entschieden.")
                 self.json_senden(e)
             elif self.path == "/api/befehl":
                 # Schritt 4a: Alex drueckt Ja oder Nein zu einem Befehlsvorschlag von Claude.
