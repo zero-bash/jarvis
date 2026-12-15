@@ -114,11 +114,29 @@ So läuft es **bei uns**. Kleinere oder größere Systeme haben wir nicht getest
 
 Spürbar flüssiger und genauer als das 4B-Modell. Wichtig: Alle Teile müssen **dasselbe Modell mit demselben Kontext** nutzen, sonst lädt Ollama die Modelle bei jeder Anfrage um (bei uns bis 14 Sekunden). Bei qwen3:8b `think: false` mitschicken. Mehr als 8B passt mit Whisper und Einbettung nicht in 12 GB.
 
+### Hardware: Minimum und Komfort (Stand 15.12.2026)
+
+| | Minimum | Komfort (so läuft es jetzt bei uns) |
+|---|---|---|
+| Grafikkarten | **eine** mit 12 GB (RTX 3060) | dazu eine **zweite mit mindestens 6 GB**, bei uns eine GTX 1060 6 GB (gebraucht etwa 30 bis 40 €) |
+| Erste Karte | Sprachmodell qwen3:8b, Einbettung, Whisper | Sprachmodell qwen3:8b, Einbettung, Stimme Qwen3-TTS (10,4 von 12 GB belegt) |
+| Zweite Karte | – | Whisper large-v3-turbo |
+| Stimme | Pocket-TTS, braucht keine Grafikkarte | Qwen3-TTS, klingt natürlicher |
+| Erster Ton der Stimme | 0,07 s | 0,24 s |
+| Spracherkennung je Satz | 0,63 s (auf der RTX 3060) | 1,08 s (auf der GTX 1060) |
+
+Die zweite Karte macht Jarvis also nicht schneller. Sie schafft Platz für die bessere Stimme.
+
+**Stolperfallen beim Einbau der zweiten Karte unter Proxmox:**
+- Eine neue Karte kann die PCI-Adressen der vorhandenen verschieben. Nach dem Umbau `hostpci` in der VM-Konfiguration prüfen.
+- Liegt der zweite Steckplatz in derselben IOMMU-Gruppe wie Netzwerk und SATA, lässt sich die Karte nicht sauber an eine VM durchreichen. Bei uns läuft der Nvidia-Treiber deshalb auf dem Host, und ein LXC-Container nutzt die Karte.
+- Mit Secure Boot muss der Schlüssel für das selbst gebaute Treibermodul einmal am Bildschirm des Servers bestätigt werden (MOK).
+
 ### Welche Grafikkarte? (Stand 14.12.2026)
 
-Das Projekt soll mit einem **normalen Geldbeutel** funktionieren. Karten mit 24 GB oder mehr waren zu diesem Zeitpunkt für ein Heim-System unverhältnismäßig teuer und oft schlecht lieferbar. Wir empfehlen sie deshalb **nicht**. Preise nennen wir bewusst keine, weil sie sich ständig ändern.
+Das Projekt soll mit einem **normalen Geldbeutel** funktionieren. Karten mit 24 GB oder mehr waren zu diesem Zeitpunkt für ein Heim-System unverhältnismäßig teuer und oft schlecht lieferbar. Wir empfehlen sie deshalb **nicht**. Preise für neue Karten nennen wir bewusst keine, weil sie sich ständig ändern.
 
-**Getestet:** NVIDIA RTX 3060 mit 12 GB, siehe oben.
+**Getestet:** NVIDIA RTX 3060 mit 12 GB und GTX 1060 mit 6 GB als Zweitkarte, siehe oben.
 
 **Nicht getestet, sollte aber laufen:**
 - andere Karten mit **12 GB oder mehr** (z. B. RTX 2060 12 GB): qwen3:8b plus Spracherkennung
@@ -144,7 +162,7 @@ Das Projekt soll mit einem **normalen Geldbeutel** funktionieren. Karten mit 24 
    durch einen eigenen langen Zufallswert ersetzen.
 4. `windows/`: Adressen oben in den Skripten anpassen.
 
-Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md).
+Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Erfahrungsberichte: [günstiger Küchen-Satellit mit dem Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md) und [die Traumphase](docs/TRAUMPHASE.md).
 
 ## Mitmachen
 

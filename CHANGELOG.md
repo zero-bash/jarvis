@@ -10,6 +10,18 @@ Jarvis arbeitet als **Vorschalter vor einer großen KI**. Das kleine lokale Mode
 
 Für Home Assistant gibt es bereits offizielle Integrationen großer Anbieter. Dort trägt man den API-Schlüssel ein, und jede Frage geht hinaus und wird bezahlt. Diese Integrationen haben keine Weiche, kein lokales Gedächtnis und keinen Ja/Nein-Knopf. Geplant ist, den Mittler später als **installierbaren Baustein** anzubieten: Schlüssel eintragen, Anbieter wählen, fertig. Gedächtnis und Regeln bleiben gleich, der Anbieter ist austauschbar. So können andere ihn nachrüsten, ohne an der Konsole zu basteln.
 
+## 2026-12-15 – Zweite Grafikkarte, neue Stimme, Traumphase
+Der Code zu Wikipedia, Gastrolle, Timern und Traumphase folgt mit einem späteren Abgleich.
+
+- **Zweite Grafikkarte:** Whisper läuft jetzt auf einer gebrauchten GTX 1060 (6 GB) in einem eigenen Container. Auf der RTX 3060 ist dadurch Platz für die Stimme Qwen3-TTS. Minimum und Komfort stehen in der README.
+- **Neue Stimme:** Qwen3-TTS klingt natürlicher, der erste Ton kommt nach 0,24 s statt 0,07 s. Die alte Stimme bleibt als Reserve.
+- **Traumphase:** Nachts sucht das lokale Modell nach Widersprüchen und schlägt Schlussfolgerungen vor. Gültig wird nur, was der Mensch bestätigt ([Bericht](docs/TRAUMPHASE.md)).
+- **Fäden:** 121 vorgeschlagene Verknüpfungen durchgesehen, 87 bestätigt, 34 aussortiert.
+- **Wikipedia zuerst:** Sachfragen beantwortet Jarvis aus der deutschen Wikipedia, erst danach kommt die Internetsuche. *Warum:* Aus gemischten Suchtreffern hatte das Modell falsche Lebensdaten genannt.
+- **Küchen-Satellit:** Atom Echo mit eigener Firmware ([Anleitung](docs/anleitungen/atom-echo-kuechensatellit.md)).
+- **Gastrolle:** Fremde Stimmen dürfen Wetter, Wissen, Timer und Musik nutzen, aber weder das persönliche Gedächtnis noch den Mittler. *Lehre:* Nur „privat“ markierte Erinnerungen auszufiltern reicht nicht. Jetzt fällt für Gäste alles weg, was den Nutzer betrifft.
+- **Timer:** bis zu drei gleichzeitig, mit Namen („20 Minuten für die Nudeln“) und auch in Stunden.
+
 ## 2026-12-14 – Zeitmessung und Einbindung des Mittlers
 - **Mittler eingebunden:** Proxy (Weiche, Rückblick), Chatseite (Ja/Nein-Kasten, Fenster-Signal, Erfahrungs-Kasten „Ins Gedächtnis / Verwerfen“, Projekte ablegen) und Overlay (Fenster öffnet sich sofort über Home Assistant).
 - **Zeitmessung je Station** (Idee aus einem Zweitgutachten): Der Satellit meldet Whisper, Denken bis zum ersten Wort, Denken gesamt, Stimme und Zeit bis zum Ton; der Proxy misst Gedächtnissuche und erstes Wort des Modells. Monotone Zeitstempel, nur Zahlen, `proxy/zeitmessung_auswerten.py` gibt jeden Abend Anzahl, Durchschnitt, Median und 95. Perzentil aus. Dafür braucht die Satelliten-Karte eine Zeile: vor ihrem Ereignis-`switch` wird `window.__jzeit(ereignis, daten)` aufgerufen.

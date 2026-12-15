@@ -118,11 +118,29 @@ This is how it runs **for us**. Smaller or larger systems have not been tested.
 
 Noticeably more fluent and accurate than the 4B model. Important: every part must use **the same model with the same context**, otherwise Ollama reloads models on every request (up to 14 seconds for us). Send `think: false` with qwen3:8b. Anything larger than 8B does not fit into 12 GB next to Whisper and the embedding model.
 
+### Hardware: minimum and comfort (as of 2026-12-15)
+
+| | Minimum | Comfort (how it runs for us now) |
+|---|---|---|
+| GPUs | **one** with 12 GB (RTX 3060) | plus a **second one with at least 6 GB**, for us a GTX 1060 6 GB (about 30 to 40 € used) |
+| First card | LLM qwen3:8b, embeddings, Whisper | LLM qwen3:8b, embeddings, Qwen3-TTS voice (10.4 of 12 GB used) |
+| Second card | – | Whisper large-v3-turbo |
+| Voice | Pocket TTS, needs no GPU | Qwen3-TTS, sounds more natural |
+| First sound of the voice | 0.07 s | 0.24 s |
+| Speech recognition per sentence | 0.63 s (on the RTX 3060) | 1.08 s (on the GTX 1060) |
+
+So the second card does not make Jarvis faster. It makes room for the better voice.
+
+**Pitfalls when adding the second card under Proxmox:**
+- A new card can shift the PCI addresses of the existing one. Check `hostpci` in the VM configuration afterwards.
+- If the second slot shares an IOMMU group with network and SATA, the card cannot be passed to a VM cleanly. For us the Nvidia driver therefore runs on the host and an LXC container uses the card.
+- With Secure Boot, the key for the self-built driver module has to be confirmed once at the server's own screen (MOK).
+
 ### Which GPU? (as of 2026-12-14)
 
-The project is meant to work on a **normal budget**. At this point, cards with 24 GB or more were out of proportion for a home system and often hard to get, so we do **not** recommend them. We deliberately give no prices because they change constantly.
+The project is meant to work on a **normal budget**. At this point, cards with 24 GB or more were out of proportion for a home system and often hard to get, so we do **not** recommend them. We deliberately give no prices for new cards because they change constantly.
 
-**Tested:** NVIDIA RTX 3060 with 12 GB, see above.
+**Tested:** NVIDIA RTX 3060 with 12 GB, and a GTX 1060 with 6 GB as second card, see above.
 
 **Not tested, but should work:**
 - other cards with **12 GB or more** (e.g. RTX 2060 12 GB): qwen3:8b plus speech recognition
@@ -149,7 +167,7 @@ The project is meant to work on a **normal budget**. At this point, cards with 2
 4. `windows/`: adjust addresses at the top of the scripts.
 5. `ohr/` (optional): on the machine running Whisper, `pip install sherpa-onnx numpy wyoming`, download `wespeaker_en_voxceleb_resnet34.onnx` from the sherpa-onnx speaker-recognition release, move Whisper to `127.0.0.1:10302`, start `ohr.py` on port 10300. The proxy creates its `stimmen` table itself.
 
-The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md).
+The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md). Field reports (German): [low-cost kitchen satellite with the Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md) and [the nightly "dream phase"](docs/TRAUMPHASE.md).
 
 ## Join in
 
