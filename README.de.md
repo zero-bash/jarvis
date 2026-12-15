@@ -167,6 +167,7 @@ Das Projekt soll mit einem **normalen Geldbeutel** funktionieren. Karten mit 24 
 
 Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Erfahrungsberichte: [günstiger Küchen-Satellit mit dem Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md) und [die Traumphase](docs/TRAUMPHASE.md).
 
+
 ## Mitmachen
 
 Fragen, Ideen, Kritik: Bitte einfach ein Issue aufmachen. Besonders willkommen:
