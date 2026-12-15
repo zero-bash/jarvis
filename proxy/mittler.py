@@ -63,7 +63,8 @@ ZUSTAND_RECHNER = re.compile(r"gedaechtnis-server|jarvis-ki|\bpve\b|proxmox|\bse
 # 14.12.2026 (Alex): Rueckblick-Fragen beantwortet Jarvis selbst aus dem Chat, die gehen nicht an Claude.
 RUECKBLICK = re.compile(r"\b(?:wo\s+(?:waren|sind|stehen)\s+wir|was\s+(?:hat|hatte)\s+claude|claude\b.{0,40}\b(?:gefragt|gesagt|geantwortet|geschrieben|vorgeschlagen)"
                         r"|(?:gefragt|gesagt|geantwortet|geschrieben|vorgeschlagen)\b.{0,25}\bclaude|was\s+haben\s+wir\b.{0,30}\b(?:gefragt|besprochen|abgefragt)"
-                        r"|im\s+chat\b.{0,30}\b(?:steht|stand|besprochen|gefragt))", re.I)
+                        r"|was\s+(?:habe|hab)\s+ich\s+(?:dich|dir)?\s*(?:vorhin|eben|heute|gestern|zuletzt|gerade)?\s*(?:gefragt|gesagt|erz(?:ä|ae)hlt)|(?:wor(?:ü|ue)ber|was)\s+haben\s+wir\s+(?:vorhin|eben|heute|gestern|zuletzt)\s+(?:gesprochen|geredet|besprochen)|was\s+hast\s+du\s+(?:mir\s+)?(?:vorhin|heute|gestern|zuletzt)\s+(?:gesagt|erz(?:ä|ae)hlt)"
+    r"|im\s+chat\b.{0,30}\b(?:steht|stand|besprochen|gefragt)|(?:unser|der)\s+aktuelle[nr]?\s+stand\b(?!.{0,20}\b(?:dax|b(?:ö|oe)rse|aktie|kurs|spiel|tabelle)))", re.I)
 
 
 def weiche(text, haende=False):
@@ -395,7 +396,17 @@ def chat_rueckblick(frage, neueste=6, passende=4):
                                     + "ORDER BY n.id LIMIT 2", (nid, nid)).fetchall()
         except Exception as fehler:
             print(f"Rueckblick: keine Bedeutungssuche ({fehler})", flush=True)
+        # 14.12.2026: Sprach-Tagebuch dazu (die 4 neuesten von heute und die passendsten der letzten 30 Tage)
+        try:
+            sprache = v.execute("SELECT id, zeit, frage, antwort FROM sprach_tagebuch WHERE NOT archiviert AND zeit::date = current_date "
+                                "ORDER BY id DESC LIMIT 4").fetchall()
+            sprache += v.execute("SELECT id, zeit, frage, antwort FROM sprach_tagebuch WHERE NOT archiviert AND bedeutung IS NOT NULL "
+                                 "AND 1 - (bedeutung <=> %s::vector) >= 0.5 ORDER BY bedeutung <=> %s::vector LIMIT 3", (vektor, vektor)).fetchall()
+        except Exception:
+            sprache = []
     gesehen, aus = set(), []
+    for sid, zeit, f, a in sorted({z[0]: z for z in sprache}.values(), key=lambda z: z[0]):
+        aus.append(f"- {zeit:%d.%m. %H:%M}, per Sprache: Alex fragte: {f[:200]} | Antwort: {a[:300]}")
     for nid, zeit, projekt, titel, rolle, text in sorted(zeilen, key=lambda z: z[0]):
         if nid in gesehen:
             continue
@@ -486,3 +497,19 @@ def erfahrung_entscheiden(nr, ja):
                           (nr, ziel, f"automatisch, Ähnlichkeit {aehnlich:.2f}"))
     print(f"Erfahrung Nr. {nr} von Alex bestaetigt, Projekt {projekt}, Anker {verknuepft}", flush=True)
     return {"ok": True, "gemerkt": True, "nr": nr, "projekt": projekt}
+
+
+def projektstand_kurz(anzahl=3):
+    """14.12.2026 (Alex): beim Rueckblick auch den Stand des Jarvis-Projekts und die Agenda nennen."""
+    with jarvis.verbinden() as v:
+        agenda = v.execute("SELECT datum, inhalt FROM erinnerungen WHERE aktiv AND inhalt LIKE 'Projektstand Agenda%%' ORDER BY id DESC LIMIT 1").fetchall()
+        stand = v.execute("SELECT datum, inhalt FROM erinnerungen WHERE aktiv AND inhalt LIKE 'Projektstand Protokoll%%' ORDER BY id DESC LIMIT %s", (anzahl,)).fetchall()
+        punkte = v.execute("SELECT status, punkt, erledigt_am FROM agenda WHERE projekt = 'Jarvis' AND status <> 'verworfen' "
+                           "ORDER BY status = 'offen', status = 'zur Abnahme', reihenfolge, id").fetchall()
+    aus = [f"- {d:%d.%m.}: {t[:450]}" for d, t in stand[::-1]]
+    if punkte:   # 14.12.2026: eine gemeinsame Liste (Tabelle agenda), wird live gelesen
+        aus.append("- AGENDA (aktuell; ERLEDIGT hat nur Alex abgehakt, ZUR ABNAHME ist von Claude fertig gemeldet und wartet auf Alex' Entscheidung): " + " ".join(
+            (f"ERLEDIGT ({e:%d.%m.}): {p}." if st == "erledigt" and e else f"{st.upper()}: {p}.") for st, p, e in punkte))
+    if agenda:
+        aus.append("- " + agenda[0][1][agenda[0][1].find("Rollen:"):][:600])
+    return "\n".join(aus)

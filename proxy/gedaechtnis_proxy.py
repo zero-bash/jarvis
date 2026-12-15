@@ -24,10 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 import jarvis  # noqa: E402  (nutzt .env, Datenbank und Ollama-Adresse von jarvis.py)
 import termine
+import freie_termine   # 13.12.2026 Alex: "Freie Termin-Erkennung ja"
 import taegliche_erinnerung
-import mittler   # 2026-12-14: Weiche vor einer grossen KI (siehe mittler.py)
+import mittler
 
 LAUSCHEN = ("0.0.0.0", 11435)
+HEIMATORT = os.environ.get("HEIMATORT", "") or "den Heimatort aus Home Assistant"   # fuer Wetterfragen ohne Ort
 ERLAUBT = {"127.0.0.1", os.environ.get("HA_IP", "192.168.1.10")}
 KORREKTUR_LESER = {"127.0.0.1", os.environ.get("KI_IP", "192.168.1.20")}
 MERK_MUSTER = re.compile(r"^\s*((jarvis|javis|java)\W+)?merke?(\s+dir)?\s*[:,]?\s+(?P<inhalt>.+)$",
@@ -93,11 +95,12 @@ def gespraech():
         return False
 
 
-def gespraech_setzen(wert):
+def gespraech_setzen(wert, leise=False):
     with jarvis.verbinden() as db:
         if db.execute("UPDATE einstellungen SET wert = %s, datum = now() WHERE name = 'gespraech_modus'", (wert,)).rowcount == 0:
             db.execute("INSERT INTO einstellungen (name, wert, datum) VALUES ('gespraech_modus', %s, now())", (wert,))
-    print(f"Gespraechsmodus: {wert}", flush=True)
+    if not leise:
+        print(f"Gespraechsmodus: {wert}", flush=True)
 
 
 def gespraech_auffrischen():
@@ -173,7 +176,7 @@ def internetfund_merken(frage, url, roh):
         return
     if PRIVAT.search(frage) or AUSREDE.search(antwort) or satzfetzen(frage) or not echte_sachfrage(frage) \
             or re.search(r"\b(?:schenk\w*|geschenk\w*|idee\w*|ich|mir|mich|mein\w*|sam|max|kim)\b", frage, re.I) \
-            or ZEITKRITISCH.search(frage):  # Sportstaende/Nachrichten veralten sofort
+            or ZEITKRITISCH.search(frage) or SPORT_NEWS.search(frage) or WETTER_FRAGE.search(frage):  # Sport/Nachrichten/Wetter veralten sofort
         print(f"Internetfund nicht gemerkt: {frage}", flush=True)
         return
     inhalt = f"Auf die Frage: {frage} fand Jarvis im Internet: {antwort}"
@@ -190,11 +193,12 @@ def internetfund_merken(frage, url, roh):
 SEARX = os.environ.get("SEARX_URL", "http://192.168.1.40:30053/search")
 AUSWEICH = re.compile(r"wei(ß|ss) (ich )?(es )?(leider )?nicht|was (du )?(meinst|gemeint)|meinst du|kl(ä|ae)r|recherchier|nachschau|nachsehen|schau(e)? .{0,20}nach|such(e|en)? .{0,30}(internet|netz|nach)|keine (informationen|angaben|daten)|nicht (genau )?bekannt|kann ich (dir )?(leider )?nicht sagen|internetsuche auf|keine erinnerung|ich schau(e)? (mal )?(eben )?nach", re.I)
 FRAGE_WORT = re.compile(r"\b(wer|wen|wem|wessen|was|wie(?!\s+(?:sch\w+n|toll|gut|nett|cool|super|klasse|lieb))|wo|woher|wohin|wann|warum|wieso|weshalb|welche\w*)\b", re.I)
-FRAGE_ANFANG = re.compile(ANREDE + r"(kannst|k\w+nntest|hast|bist|ist|sind|gibt|wei\w*t|sag|nenn|erz\w+hl|erkl\w+r|such|finde?|schalte?|mach|spiel|stell|zeig|wiederhol|vergleich|rechne)\b", re.I)
+FRAGE_ANFANG = re.compile(ANREDE + r"(kannst|k\w+nntest|hast|bist|ist|sind|gibt|wei\w*t|sag|nenn|erz\w+hle?|erkl\w+re?|such|finde?|schalte?|mach|spiel|stell|zeig|wiederhol|vergleich|rechne)\b", re.I)
 SCHALT_ENDE = re.compile(r"\b(an|aus|ein|lauter|leiser|pause|weiter|stopp)\W*$", re.I)
 
 
 SMALLTALK = re.compile(r"\bwie geht'?s\b|\bwie geht es (dir|euch)\b|\bwie l\w+uft'?s\b|\balles (gut|klar)\b|\bbist du (noch )?(da|wach|bereit|online)\b|\bh\w+rst du mich\b|^\W*(hallo|hi|moin|servus|guten (morgen|tag|abend))\W*(jarvis|javis)?\W*$", re.I)
+PERSON_INFO = re.compile(r"\b(?:(?:sag|erz(?:ä|ae)hl)\w*\s+(?:mir\s+|uns\s+)?(?:(?:et)?was|mehr|alles)\s+(?:über|ueber|von)|(?:et)?was\s+(?:über|ueber)\s+.+\s+(?:erfahren|wissen|h(?:ö|oe)ren)|was\s+wei(?:ß|ss)t\s+du\s+(?:über|ueber|von)|was\s+h(?:ä|ae)ltst\s+du\s+von)\b", re.I)   # 14.12.2026
 PERSOENLICH = re.compile(r"\b(ich|mich|mir|mein\w*|wir|uns\w*|alex\w*|max\w*|sam\w*|muster\w*|sohn\w*|frau|familie|kind\w*)\b", re.I)
 
 
@@ -296,8 +300,20 @@ def formulierungen_anwenden(text):
     return text
 
 
+# Nachbesserung 13.12.2026 (Alex): WOERTER IN GROSSBUCHSTABEN normal schreiben, ausser bekannte Abkuerzungen
+ABKUERZUNGEN = {"HA", "PC", "WM", "EM", "PDC", "BDO", "WDF", "TV", "KI", "AI", "USB", "NAS", "LED", "DB", "SMS", "PIN", "IP", "DNS",
+                "USA", "UK", "EU", "ARD", "ZDF", "RTL", "NDR", "WDR", "SWR", "MDR", "BBC", "CPU", "GPU", "RAM", "SSD", "HDD", "PDF", "MCP",
+                "WLAN", "LAN", "VPN", "HDMI", "DVD", "CD", "GPS", "ADAC", "NATO", "UNO", "FC", "BVB", "HSV", "DFB", "FIFA", "UEFA", "OK", "TÜV", "ICE", "DB"}
+GROSS_WORT = re.compile(r"\b[A-ZÄÖÜ]{3,}\b")
+
+
+def gross_normal(text):
+    return GROSS_WORT.sub(lambda m: m[0] if m[0] in ABKUERZUNGEN else m[0].capitalize(), text)
+
+
 def aussprechen(text, vorher=""):
     text = EMOJI.sub("", text)
+    text = gross_normal(text)
     text = formulierungen_anwenden(text)
     text = zahlen_sprechen(text, vorher)
     text = UHRZEIT.sub(lambda m: f"{int(m[1])} Uhr" + ("" if m[2] == "00" else f" {int(m[2])}"), text)
@@ -307,6 +323,35 @@ def aussprechen(text, vorher=""):
 
 
 QUELLE_ERFUNDEN = re.compile(r"[ \t]*\**\(\s*\**\s*Quellen?\s*:[^)\n]*\)\**|[ \t]*\**Quellen?\s*:[^\n]*", re.I)
+
+
+SATZ_DEUTUNG = re.compile(r"\b(?:bedeutet|zeigt)\b[^.!?]{0,40}\bf(?:ü|ue)r\s+dich\b|\bzeigt,?\s+(?:dass|wie)\s+(?:du|dir|dich|dein\w*)\b|\b(?:das|dies)\s+zeigt,?\s+(?:dass|wie)\b", re.I)
+
+
+def satz_woerter(satz):
+    return re.findall(r"[a-zäöüß0-9]+", satz.lower())
+
+
+def saetze_pruefen(teil, stand):
+    """Erzaehlen reparieren 13.12.2026: fast gleiche Saetze nur einmal, keine angehaengten Lebensweisheiten."""
+    import difflib
+    if not teil.strip():
+        return teil
+    raus = []
+    for satz in re.findall(r"[^.!?]*[.!?]+[\s]*|[^.!?]+$", teil):
+        w = satz_woerter(satz)
+        if len(w) >= 4:
+            if any(difflib.SequenceMatcher(None, alt, w).ratio() >= 0.75
+                   or (len(w) >= 6 and len(alt) >= 6 and len(set(alt) & set(w)) >= 0.8 * min(len(set(alt)), len(set(w))))
+                   for alt in stand.setdefault("saetze", [])):
+                print(f"Satz doppelt, weggelassen: {satz.strip()[:100]}", flush=True)
+                continue
+            if SATZ_DEUTUNG.search(satz):
+                print(f"Deutung weggelassen: {satz.strip()[:100]}", flush=True)
+                continue
+            stand["saetze"].append(w)
+        raus.append(satz)
+    return "".join(raus)
 
 
 def emoji_weg(zeile, stand):
@@ -332,6 +377,13 @@ def emoji_weg(zeile, stand):
             offen = re.search(r"[(*\s]*\(?\s*Quellen?\s*:[^)\n]*$", teil)
             if offen:  # angefangene Quellenangabe zurückhalten, bis sie vollständig ist
                 teil, stand["rest"] = teil[:offen.start()], teil[offen.start():] + stand["rest"]
+    if not d.get("done"):
+        ende = max(teil.rfind(". "), teil.rfind("! "), teil.rfind("? "), teil.rfind(".\n"))
+        if ende >= 0:
+            teil, stand["rest"] = teil[:ende + 2], teil[ende + 2:] + stand["rest"]
+        else:
+            teil, stand["rest"] = "", teil + stand["rest"]
+    teil = saetze_pruefen(teil, stand)
     if not stand.get("quelle_ok", True):
         neu = QUELLE_ERFUNDEN.sub("", teil)
         if neu != teil:
@@ -339,22 +391,86 @@ def emoji_weg(zeile, stand):
             teil = neu
     m["content"] = aussprechen(teil, stand.get("text", "")[-20:])
     stand["text"] = stand.get("text", "") + m["content"]
-    if d.get("done") and stand.get("weiter") and stand.get("text", "").strip() and not stand["text"].rstrip().endswith("?"):
+    if d.get("done") and stand.get("weiter") and stand.get("text", "").strip() and not stand["text"].rstrip().endswith("?") and not NICHTS_GEFUNDEN.search(stand["text"]):
         m["content"] += " ?"
         stand["text"] += " ?"
     if d.get("done") and stand["text"].strip():
         print(f"Antwort: {stand['text'].strip()}", flush=True)
+        verlauf_antwort(stand['text'].strip().rstrip(" ?"))
         stand["text"] = ""
+        stand["saetze"] = []
     return json.dumps(d, ensure_ascii=False).encode()
 
 
+KOMPLIMENT = re.compile(r"\bich\s+sehe\s+(?:gerade\s+|grad\s+|jetzt\s+)?,?\s*wie\s+du\b|\bfinde\s+ich\s+(?:\w+\s+){0,2}(?:wunder)?(?:sch(?:ö|oe)n|toll|klasse|super|genial|faszinierend|spannend|cool|stark|gut)\w*"
+                        r"|\b(?:toll|super|klasse|gut|prima|stark|sch(?:ö|oe)n)\s+gemacht\b|\bdu\s+bist\s+(?:echt\s+|wirklich\s+|so\s+)?(?:toll|super|klasse|gro(?:ß|ss)artig|genial|lieb|klug|schlau|ein\s+schatz)\b"
+                        r"|\b(?:wie\s+)?sch(?:ö|oe)n,?\s+(?:dich|euch)\s+zu\s+(?:sehen|h(?:ö|oe)ren)\b", re.I)
+# Glaubens-Erinnerungen nur, wenn die Frage selbst den Glauben anspricht oder eine Geschichte/Person erfragt (13.12.2026, Alex)
+GLAUBE_WORT = re.compile(r"\b(?:gott\w*|g(?:ö|oe)tt\w*|jesus|jesu|christ\w*|glaub\w*|bibel|kirche\w*|gebet\w*|beten|bete|offenbarung|religi\w*|teufel|engel|himmel)\b", re.I)
+
+
+def glaube_ok(text):
+    return bool(GLAUBE_WORT.search(text) or ERZAEHL_FRAGE.search(text) or NAMENS_FRAGE.match(text))
+
+
 def plaudern_pruefen(text):
+    if SPORT_NEWS.search(text) or re.search(r"\baktuell\w*", text, re.I):
+        return False  # Sport-Suche-Reparatur 12.12.2026: kurze Sportfragen sind keine Plauderei
     if SMALLTALK.search(text):
         return True
+    if "?" not in text and KOMPLIMENT.search(text):
+        return True  # Plaudern verbessern 13.12.2026 (Alex): Komplimente/Bemerkungen an Jarvis ohne Erinnerungen
     return "?" not in text and not FRAGE_WORT.search(text) and not FRAGE_ANFANG.match(text) and not SCHALT_ENDE.search(text) and not MERK_MUSTER.match(text)
 
 
 PRIVAT = re.compile(r"\b(ich|mich|mir|mein\w*|wir|uns\w*|alex\w*|max\w*|sam\w*|muster\w*)\b", re.I)
+
+
+# Privatschutz 12.12.2026 (Alex): Namen aus Alex' privatem Umfeld gehen nie ins Internet
+PRIVAT_NAMEN = re.compile(r"\b(?:" + (os.environ.get("PRIVAT_NAMEN", "") or r"max\w*|sam\w*|kim\w*|muster\w*") + r")\b", re.I)   # eigene Namen mit | getrennt in .env
+
+
+NACHFRAGE_PRONOMEN = re.compile(r"\b(?:ihn|ihm|er|sie|ihr)\b", re.I)
+PERSON_WORT = re.compile(r"(?<![.!?]\s)(?<!^)\b([A-ZÄÖÜ][a-zäöüß]{2,})\b")
+KEINE_PERSON = {"Jarvis", "Javis", "Erinnerung", "Erinnerungen", "Gedächtnis", "Internet", "Musik", "Licht", "Darts", "Spiel", "Frage", "Heute", "Morgen"}
+
+
+_ROLLEN_NAMEN = {"James Bond", "Harry Potter", "Bruce Wayne", "Peter Parker", "Luke Skywalker", "Indiana Jones", "Sherlock Holmes"}   # Filmfiguren, keine Personen
+# 14.12.2026: "Werkzeug Internetsuche" ist kein Name -> Systemwoerter und typische Hauptwort-Endungen ausschliessen
+_KEIN_NAME = re.compile(r"^(?:Werkzeug\w*|Internet\w*|Erinnerung\w*|Frage\w*|Antwort\w*|Information\w*|Quelle\w*|Ged(?:ä|ae)chtnis\w*|Suche|Wikipedia|Film\w*|Serie\w*|Regie|Hauptrolle|Rolle)$"
+                       r"|(?:ung|heit|keit|suche|zeug|schaft|tion|ismus|t(?:ä|ae)t)$")
+_KEIN_VORNAME = {"Die", "Der", "Das", "Den", "Dem", "Des", "Ein", "Eine", "Einen", "Diese", "Dieser", "Heute", "Morgen", "Zuletzt", "Danach", "Er", "Sie", "Es", "Du", "Ich", "Wir"}
+
+
+def letzte_person():
+    jetzt = time.time()
+    for v in reversed(VERLAUF):
+        if jetzt - v["zeit"] > 300 or v.get("wer") != "Alex":
+            continue
+        # 14.12.2026: zuerst der letzte volle Name aus der letzten Antwort ("Robert Pattinson" statt "Bond")
+        paare = [f"{a} {b}" for a, b in re.findall(r"\b([A-ZÄÖÜ][a-zäöüß]+)\s+([A-ZÄÖÜ][a-zäöüß]+(?:-[A-ZÄÖÜ][a-zäöüß]+)?)\b", v.get("antwort", ""))
+                 if a not in _KEIN_VORNAME and f"{a} {b}" not in _ROLLEN_NAMEN and not PRIVAT_NAMEN.search(f"{a} {b}")
+                 and not _KEIN_NAME.search(a) and not _KEIN_NAME.search(b)]
+        if paare:
+            # 14.12.2026: wer bei "spielt/Rolle/Darsteller" steht, sonst der zuerst genannte (meist das Thema), nicht der letzte
+            antwort = v.get("antwort", "")
+            stellen = [m.start() for m in re.finditer(r"spiel|rolle|darsteller|schauspiel|s(?:ä|ae)nger", antwort, re.I)]
+            if stellen:   # der Name, der am naechsten an "gespielt/Rolle/..." steht
+                def abstand(p):
+                    i = antwort.find(p)
+                    return min(min(abs(st - i), abs(st - (i + len(p)))) for st in stellen)
+                bester = min(paare, key=abstand)
+                if abstand(bester) <= 40:
+                    return bester
+            return paare[0]
+        frage = gross_normal(v["frage"])
+        m = PRIVAT_NAMEN.findall(frage)
+        if m:
+            return m[-1].capitalize()
+        kand = [w for w in PERSON_WORT.findall(frage) if w not in KEINE_PERSON]
+        if kand:
+            return kand[-1]
+    return None
 
 
 def zwangsfrage(anfrage):
@@ -362,9 +478,12 @@ def zwangsfrage(anfrage):
     if not n or n[-1].get("role") != "user" or not isinstance(n[-1].get("content"), str):
         return None
     text = re.sub(r"^\s*(hey\s+)?(jarvis|javis)\s*[,!.]?\s*", "", n[-1]["content"].strip(), flags=re.I)
-    if len(text.split()) < 3 or PRIVAT.search(text) or MERK_MUSTER.match(text):
+    if (len(text.split()) < 3 and not SPORT_NEWS.search(korrigieren(text))) or PRIVAT.search(text) or MERK_MUSTER.match(text):
         return None
     if SELBST.search(text) and not NUTZER_WORT.search(text):
+        return None
+    if PRIVAT_NAMEN.search(text):
+        print(f"Privatschutz: keine Websuche wegen privatem Namen: '{text[:60]}'", flush=True)
         return None
     if MUSIK.search(text) or HAUSTUER.search(text) or satzfetzen(text):
         return None
@@ -387,18 +506,81 @@ def antwort_lesen(roh):
     return "".join(text), werkzeug
 
 
+# Labertasche-Reparatur (12.12.2026): Wetter nie aus dem Gedaechtnis, immer frisch
+WETTER_FRAGE = re.compile(r"\b(?:wetter\w*|regnet|regen\w*|schneit|schnee|temperatur\w*|vorhersage|gewitter|frost|glatteis|sonnig|bew(?:ö|oe)lkt)\b", re.I)
 ZEITKRITISCH = re.compile(r"\b(?:wm|em|weltmeisterschaft|europameisterschaft|bundesliga|liga|pokal|turnier|spiel\w*|ergebnis\w*|"
                           r"gewonnen|verloren|gewinnt|sieger|tabelle|darts|fu(?:ß|ss)ball|formel\s*1|tor\w*|punkte|"
                           r"nachrichten|news|aktuell\w*|gestern|noch\s+dabei|ausgeschieden|raus|finale|halbfinale|runde)\b", re.I)
 
 
-SPORT_NEWS = re.compile(r"\b(?:wm|em|weltmeisterschaft|europameisterschaft|bundesliga|champions\s+league|darts\w*|fu(?:ß|ss)ball\w*|"
-                        r"formel\s*1|turnier\w*|ergebnis\w*|gewonnen|gewinnt|sieger|tabelle\w*|nachrichten|news|noch\s+dabei|ausgeschieden)\b", re.I)
+_SPORT_NEWS = re.compile(r"\b(?:wm|em|weltmeisterschaft|europameisterschaft|bundesliga|champions\s+league|dart|darts\w*|fu(?:ß|ss)ball\w*|"
+                        r"formel\s*1|turnier\w*|ergebnis\w*|gewonnen|gewinnt|sieger|tabelle\w*|nachrichten|news|noch\s+dabei|ausgeschieden|gespielt|verloren|spielstand|partie|match\w*|littler|humphries|van\s+gerwen|clemens|pietreczko|ally\s+pally|ali[\s-]?pali|alexandra\s+palace)\b", re.I)
+FILM_KONTEXT = re.compile(r"\b(?:film\w*|serie\w*|schauspiel\w*|rolle\w*|hauptrolle|kino\w*|darsteller\w*|regie\w*|bond|batman|movie|album\w*|song\w*|band|lied\w*|theater)\b", re.I)
+
+
+class _SportFrage:
+    """14.12.2026: 'Was hat Robert Pattinson noch gespielt?' ist keine Sportfrage. 'gespielt' allein zaehlt nicht,
+    wenn die Frage oder die letzte Antwort von Film, Musik oder Schauspiel handelt."""
+    def search(self, text):
+        m = _SPORT_NEWS.search(text)
+        if not m:
+            return None
+        if all(t.group(0).lower() in ("gespielt", "partie", "match", "verloren", "gewonnen") for t in _SPORT_NEWS.finditer(text)):
+            letzte = next((v["antwort"] for v in reversed(VERLAUF) if v.get("antwort") and time.time() - v.get("antwort_zeit", 0) < 600), "")
+            if FILM_KONTEXT.search(text) or FILM_KONTEXT.search(letzte):
+                return None
+        return m
+
+
+SPORT_NEWS = _SportFrage()
+
+
+def namen_angleichen(daten):
+    """14.12.2026: Whisper hoert 'Patterson', die letzte Antwort sagte 'Pattinson' -> Namen aus der letzten Antwort uebernehmen."""
+    import difflib
+    try:
+        letzte = next((v["antwort"] for v in reversed(VERLAUF) if v.get("antwort") and time.time() - v.get("antwort_zeit", 0) < 600), "")
+        namen = set(re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]{3,}\b", letzte))
+        m = [x for x in daten.get("messages", []) if x.get("role") == "user"]
+        if not m or not namen or not isinstance(m[-1].get("content"), str):
+            return
+        text = m[-1]["content"]
+        for wort in set(re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]{3,}\b", text)):
+            if wort in namen:
+                continue
+            nah = difflib.get_close_matches(wort, namen, n=1, cutoff=0.75)
+            if nah and wort[0] == nah[0][0]:
+                text = re.sub(r"\b" + re.escape(wort) + r"\b", nah[0], text)
+                print(f"Name angeglichen: {wort} -> {nah[0]}", flush=True)
+        m[-1]["content"] = text
+    except Exception as fehler:
+        print(f"Namen angleichen: {fehler}", flush=True)
+
+
+SUCH_PUFFER = {}
+# 13.12.2026 Alex "Sport-Uhrzeit verbessern ja": Fragen nach dem Beginn loesen immer eine Suche aus
+BEGINN_FRAGE = re.compile(r"\b(?:wann\s+(?:geht|gehts|fängt|faengt|fangen|beginnt|beginnen|startet|starten)\b|ab\s+wann\b|um\s+wie\s*viel\s+uhr\s+(?:geht|fängt|faengt|beginnt|startet))", re.I)
 
 
 def searx(frage):
+    if not WEB_AN:
+        print("Websuche gesperrt (Testphase)", flush=True)
+        return []
+    schluessel = frage.strip().lower()
+    alt = None if BEGINN_FRAGE.search(frage) else SUCH_PUFFER.get(schluessel)  # 13.12.2026: Beginn-Fragen immer frisch
+    if alt and time.time() - alt[0] < 600:
+        print("Suche: Treffer aus dem 10-Minuten-Puffer", flush=True)
+        return alt[1]
+    ergebnis = searx_frisch(frage)
+    if ergebnis:
+        SUCH_PUFFER[schluessel] = (time.time(), ergebnis)
+    return ergebnis
+
+
+def searx_frisch(frage):
     from datetime import timedelta
     frage = korrigieren(frage)
+    frage = re.sub(r"\bali[\s-]?pali\b", "Ally Pally Darts-WM", frage, flags=re.I)  # Whisper-Verhoerer
     if not re.search(r"darts", frage, re.I) and re.search(r"\b(?:littler|taylor|cross|gerwen|humphries|price|wright|anderson|van\s+barneveld|ally\s+pally)\b", frage, re.I):
         frage = re.sub(r"\b(?:wm|weltmeisterschaft)\b", "Darts-WM", frage, flags=re.I)  # Darts-Namen: WM meint die Darts-WM
         if not re.search(r"darts", frage, re.I):
@@ -407,6 +589,9 @@ def searx(frage):
         tag = datetime.now() - timedelta(days=1) if re.search(r"\bgestern\b", frage, re.I) else datetime.now()
         monate = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
         frage = re.sub(r"\b(?:gestern|heute)\b", "", frage, flags=re.I) + f" {tag.day}. {monate[tag.month-1]} {tag.year}"
+    if BEGINN_FRAGE.search(frage) and SPORT_NEWS.search(frage):
+        frage = re.sub(r"\bdart\b", "Darts", frage, flags=re.I) + " Spielplan Uhrzeit"  # 13.12.2026: Seiten mit Anwurfzeiten nach oben
+        print(f"Sport-Uhrzeit: Suche {frage}", flush=True)
     params = {"q": frage, "format": "json", "language": "de"}
     if ZEITKRITISCH.search(frage):
         params["time_range"] = "week"  # Sport/Nachrichten: nur frische Treffer
@@ -419,7 +604,7 @@ def searx(frage):
         # Alex ist Fan von Luke Littler: allgemeine Darts-Fragen auch auf ihn ausrichten
         try:
             extra = requests.get(SEARX, params={**params, "q": "Luke Littler Darts-WM Ergebnis", "time_range": "week"}, timeout=10).json().get("results", [])
-            taylor = requests.get(SEARX, params={**params, "q": "Phil Taylor Darts-WM 2027 Teilnahme", "time_range": "month"}, timeout=10).json().get("results", [])
+            taylor = requests.get(SEARX, params={**params, "q": f"Phil Taylor Darts-WM {datetime.now().year + 1} Teilnahme", "time_range": "month"}, timeout=10).json().get("results", [])
             cross = requests.get(SEARX, params={**params, "q": "Rob Cross Darts-WM Ergebnis", "time_range": "week"}, timeout=10).json().get("results", [])
             ergebnisse = ergebnisse[:3] + extra[:2] + taylor[:2] + cross[:1]
         except Exception as fehler:
@@ -495,6 +680,37 @@ def tagesrueckblick():
             + "\n\nHeute von Alex bestätigt:\n" + best_z)
 
 
+# Schnelles Tschuess 13.12.2026 (Alex: "Schnelles Tschuess ja"): Abschied ohne Sprachmodell, kurze feste Saetze ohne Rueckfrage
+ABSCHIED_HINWEIS = "Der Gespraechsmodus ist jetzt aus. Antworte nur mit diesen drei Worten: Okay, bis dann."
+ABSCHIED_SAETZE = ["Okay, bis dann.", "Bis dann.", "Bis später."]
+
+
+def abschied_satz(text):
+    import random
+    if re.search(r"gute\s+nacht", text, re.I):
+        return "Gute Nacht."
+    return random.choice(ABSCHIED_SAETZE)
+
+
+# Notbremse Zuhoeren nach Begruessung 13.12.2026 (Alex: "Zuhoeren nach Begruessung ja"):
+# Hat das Mikro Jarvis' eigene Begruessung mitgeschrieben, wird sie vorne abgeschnitten.
+GRUSS_ECHO = re.compile(r"^\W*(?:ich\s+)?bin\s+da\b[\s,.!?:;-]*", re.I)
+
+
+def gruss_abschneiden(daten):
+    try:
+        nachrichten = daten.get("messages") or []
+        if not nachrichten or nachrichten[-1].get("role") != "user" or not isinstance(nachrichten[-1].get("content"), str):
+            return
+        alt = nachrichten[-1]["content"]
+        rest = GRUSS_ECHO.sub("", alt, count=1).strip()
+        if rest and rest != alt.strip():
+            nachrichten[-1]["content"] = rest
+            print(f"Begruessung abgeschnitten: '{alt.strip()}' -> '{rest}'", flush=True)
+    except Exception as fehler:
+        print(f"Begruessung abschneiden fehlgeschlagen: {fehler}", flush=True)
+
+
 def verwalten(text):
     """Sprachbefehle rund um Vermutungen. Gibt einen Hinweis für das Modell zurück oder None."""
     if taegliche_erinnerung.erkennen(text):
@@ -505,7 +721,7 @@ def verwalten(text):
                 "Bestaetige das ganz kurz, zum Beispiel: Ich hoere zu.")
     if GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text):
         gespraech_setzen("aus")
-        return "Der Gespraechsmodus ist jetzt aus. Antworte nur mit diesen drei Worten: Okay, bis dann."
+        return ABSCHIED_HINWEIS  # Schnelles Tschuess 13.12.2026 (Alex): feste Antwort, ohne Sprachmodell
     s = STREAMER_MUSTER.match(text)
     if s:
         wert = "aus" if s["wert"].lower() == "aus" else "an"
@@ -553,7 +769,7 @@ def verwalten(text):
 
 SELBST = re.compile(r"\b(?:(?:ü|ue)ber\s+dich|wer\s+bist\s+du|was\s+bist\s+du|dich\s+selbst|wie\s+siehst\s+du\s+aus|dein\s+aussehen|siehst\s+du\s+mich|du\s+selbst|(?:magst|trinkst|isst|bist|arbeitest|lebst|wohnst|schläfst|fühlst)\s+du|machst\s+du\s+(?:heute|gerade|so|eigentlich|denn)|deine?[nmrs]?\s+(?:lieblings\w*|hobby\w*|persönlichkeit|charakter|antrieb|familie))\b", re.I)
 # Gesundheit, Sucht, Krankheit: solche Erinnerungen nur, wenn die Frage selbst danach fragt.
-SENSIBEL = re.compile(r"alkohol|sucht|süchtig|entzug|abstinen|borderline|krebs|diagnose|krank|tablette|medikament|therapie|klinik|blutdruck|gesundheit|psych", re.I)
+SENSIBEL = re.compile(r"alkohol|suchtkrank|süchtig|entzug|krebs|diagnose|\bkrank\b|krankheit|krankenhaus|erkrank|tablette|medikament|therapie|klinik|blutdruck|gesundheit|psych", re.I)   # um eigene Themen ergaenzen
 NUTZER_WORT = re.compile(r"\b(ich|mich|mir|mein\w*|alex\w*)\b", re.I)
 MUSIK = re.compile(r"\b(musik|spotify|playlist|lied|song|songs)\b.*\b(an|ein|anmachen|einschalten|ab|abspielen|spielen|starten|laufen)\b"
                    r"|\b(spiel|spiele|abspielen|starte|lass)\b.*\b(musik|spotify|playlist|lied|song|songs)\b", re.I)
@@ -566,6 +782,603 @@ MUSIK_WEITER_WEBHOOK = os.environ.get("MUSIK_WEITER_WEBHOOK", "")
 LIED_WEITER = re.compile(r"^\W*(?:(?:hey\s+)?ja?r?vis\W*)?(?:(?:bitte|mal|in\s+spotify|bei\s+spotify|spotify)\W*)*"
                          r"(?:(?:das|den|ein)\s+)?(?:(?P<vor>n(?:ä|ae)chste[ns]?|weiter|(?:ü|ue)berspring\w*|skip\w*)|(?P<zurueck>vorherige[ns]?|letzte[ns]?|zur(?:ü|ue)ck))"
                          r"(?:\s+(?:lied|song|titel|track|st(?:ü|ue)ck))?(?:\s+(?:abspielen|spielen|bitte|machen|springen|in\s+spotify))*\W*$", re.I)
+
+
+SCHALT_WEBHOOK = os.environ.get("SCHALT_WEBHOOK", "")
+# Nur die festen Lichtsaetze (12.12.2026): landen sie im Gespraechsmodus hier, gehen sie an HA weiter, Antwort still
+_LICHT_DING = (r"licht|lichter|stream[\s-]?licht|streaming[\s-]?licht|stream[\s-]?light|streamlichter|"
+               r"k(?:ü|ue)che|k(?:ü|ue)chenlampe|k(?:ü|ue)chenlicht|deckenlampe|decken\s+lampe|deckenlicht|"
+               r"beleuchtung|key\s?lights|"
+               r"paper|pepper|paper[\s-]?server|minecraft\s+paper")   # Minecraft 12.12.2026; Vanilla 14.12. entfernt (bleibt aus)
+SCHALTSATZ = re.compile(
+    r"^\W*(?:hey\s+)?(?:ja?r?vis\W*)?(?:bitte\s+)?(?:"
+    r"(?:(?:schalte?|mach|mache)\s+)?(?:(?:das|die|den)\s+)?(?:" + _LICHT_DING + r")\s+(?:bitte\s+)?(?:an|ein|aus)"
+    r"|(?:(?:schalte?|mach|mache|stell|stelle|setz|setze)\s+)?(?:(?:das|die|den)\s+)?(?:(?:linke[sn]?|rechte[sn]?)\s+(?:licht|keylight|key\s+light|kielicht|lampe)|(?:licht|keylight|key\s+light|kielicht|lampe)\s+(?:links|rechts))\s+(?:bitte\s+)?(?:an|ein|aus|(?:auf\s+)?\d+\s*(?:prozent|%)?)"   # Key Lights einzeln 13.12.2026
+    r"|(?:(?:stell|stelle|setz|setze|mach|schalte|dimme)\s+)?(?:die\s+)?(?:beleuchtung|key\s?lights|lichter)\s+(?:auf\s+)?\d+\s*(?:prozent|%)?"
+    r"|(?:das\s+)?licht\s+(?:f(?:ü|ue)r|zum)\s+streaming\s+(?:aktivieren|an|ein|einschalten)"
+    r"|(?:das\s+)?streaming\s+(?:aktivieren|starten|an|ein|beenden|deaktivieren|aus)"
+    r"|(?:aktiviere|starte|beende|deaktiviere)\s+(?:das\s+)?streaming"
+    r"|(?:(?:mach|mache)\s+)?(?:(?:die|das)\s+)?(?:(?:musik|spotify)\s+)?(?:etwas\s+|ein\s+bisschen\s+|noch\s+)?(?:lauter|leiser)(?:\s+machen)?"
+    r")\W*(?:bitte)?\W*$", re.I)
+
+
+# Kalenderfrage mit festem Datum oder Monat (12.12.2026): Liste woertlich sprechen, kein Sprachmodell, keine Internetsuche
+KALENDER_DATUM = re.compile(r"\b\d{1,2}\.\s*(?:\d{1,2}\.|januar|februar|m(?:ä|ae)rz|april|mai|juni|juli|august|september|oktober|november|dezember)"
+                            r"|\b(?:im|f(?:ü|ue)r\s+den)\s+(?:januar|februar|m(?:ä|ae)rz|april|mai|juni|juli|august|september|oktober|november|dezember)\b", re.I)
+KALENDER_WAS = re.compile(r"\b(?:was\s+(?:steht|liegt|ist|gibt\s+es|hab\w*\s+ich)|hab\w*\s+ich\b.*\b(?:vor|was|termin\w*|frei)|termin\w*|kalender|ansteht|anliegt|eingetragen|drin)\b", re.I)
+
+
+KALENDER_FEST = {"text": None, "antwort": None}   # von kalender_vorbereiten gesetzt, in anreichern gesprochen
+
+
+def kalender_fest(text):
+    if not text or not KALENDER_DATUM.search(text) or not KALENDER_WAS.search(text) or termin_aendern(text):
+        return None
+    wer, wert = sprecher()
+    if streamer() or wer not in (None, "Alex"):
+        return None   # Termine sind privat: dann wie bisher ablehnen lassen
+    z = termine.zeitraum_aus_satz(text)
+    if z in ("heute", "morgen", "uebermorgen", "woche", "naechste woche") or z in termine.WOCHENTAGE:
+        return None
+    try:
+        return termine.liste(z)["text"]
+    except Exception as fehler:
+        print(f"Kalender fest fehlgeschlagen: {fehler}", flush=True)
+        return None
+
+
+# Uhrzeit hier und in anderen Orten (12.12.2026): deterministisch per zoneinfo, nicht im Sprachmodell
+from zoneinfo import ZoneInfo
+ZEITZONEN = {
+    "hier": "Europe/Berlin", "bei uns": "Europe/Berlin", "zuhause": "Europe/Berlin", "zu hause": "Europe/Berlin",
+    "deutschland": "Europe/Berlin", "berlin": "Europe/Berlin", "dortmund": "Europe/Berlin",
+    "tokio": "Asia/Tokyo", "tokyo": "Asia/Tokyo", "japan": "Asia/Tokyo", "osaka": "Asia/Tokyo",
+    "new york": "America/New_York", "washington": "America/New_York", "miami": "America/New_York", "florida": "America/New_York",
+    "chicago": "America/Chicago", "texas": "America/Chicago", "los angeles": "America/Los_Angeles",
+    "san francisco": "America/Los_Angeles", "kalifornien": "America/Los_Angeles", "las vegas": "America/Los_Angeles",
+    "hawaii": "Pacific/Honolulu", "mexiko": "America/Mexico_City", "rio": "America/Sao_Paulo", "brasilien": "America/Sao_Paulo",
+    "london": "Europe/London", "england": "Europe/London", "irland": "Europe/Dublin", "portugal": "Europe/Lisbon", "lissabon": "Europe/Lisbon",
+    "paris": "Europe/Paris", "frankreich": "Europe/Paris", "rom": "Europe/Rome", "italien": "Europe/Rome",
+    "spanien": "Europe/Madrid", "mallorca": "Europe/Madrid", "madrid": "Europe/Madrid", "wien": "Europe/Vienna", "österreich": "Europe/Vienna",
+    "griechenland": "Europe/Athens", "athen": "Europe/Athens", "istanbul": "Europe/Istanbul", "türkei": "Europe/Istanbul",
+    "moskau": "Europe/Moscow", "dubai": "Asia/Dubai", "kairo": "Africa/Cairo", "ägypten": "Africa/Cairo",
+    "indien": "Asia/Kolkata", "thailand": "Asia/Bangkok", "bangkok": "Asia/Bangkok", "singapur": "Asia/Singapore",
+    "peking": "Asia/Shanghai", "china": "Asia/Shanghai", "shanghai": "Asia/Shanghai", "hongkong": "Asia/Hong_Kong",
+    "seoul": "Asia/Seoul", "südkorea": "Asia/Seoul", "korea": "Asia/Seoul",
+    "sydney": "Australia/Sydney", "melbourne": "Australia/Melbourne", "neuseeland": "Pacific/Auckland",
+}
+ZEIT_FRAGE = re.compile(
+    r"^\W*(?:hey\s+)?(?:ja?r?vis\W*)?(?:sag\s+mal\W*|wei(?:ß|ss)t\s+du\W*|kannst\s+du\s+mir\s+sagen\W*)?"
+    r"(?:wie\s+sp(?:ä|ae)t\s+ist\s+es|wie\s*viel\s+uhr\s+ist\s+es|welche\s+uhrzeit\s+(?:ist\s+es|haben\s+wir))"
+    r"(?:\s+(?:jetzt|gerade|grade|eigentlich|denn))*"
+    r"(?:\s+(?:in|im|auf|bei|für|fuer)\s+(?P<ort>[^?.!,]+?)|\s+hier)?(?:\s+(?:jetzt|gerade|grade|denn))?\W*$", re.I)
+WOCHENTAG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+
+
+def zeit_antwort(text):
+    m = ZEIT_FRAGE.match(text or "")
+    if not m:
+        return None
+    ort = re.sub(r"^(?:der|die|den|dem)\s+", "", (m.group("ort") or "hier").strip().lower())
+    ort = {"uns": "bei uns", "hause": "zu hause"}.get(ort, ort)
+    zone = ZEITZONEN.get(ort)
+    if not zone:
+        return None   # unbekannter Ort: lieber das Modell (mit Uhrzeit hier) antworten lassen als raten
+    hier = datetime.now(ZoneInfo("Europe/Berlin"))
+    dort = hier.astimezone(ZoneInfo(zone))
+    if zone == "Europe/Berlin":
+        return f"Es ist jetzt {dort:%H:%M} Uhr."
+    name = m.group("ort").strip()
+    name = name[0].upper() + name[1:]
+    satz = f"In {name} ist es jetzt {dort:%H:%M} Uhr"
+    if dort.date() != hier.date():
+        satz += f", dort ist {'schon' if dort.date() > hier.date() else 'noch'} {WOCHENTAG[dort.weekday()]}"
+    return satz + "."
+
+
+# Privatmodus (12.12.2026): alles nach dem Weckwort still verwerfen, nichts speichern, keine Suche.
+# Nur die An/Aus-Saetze werden an HA weitergereicht. Zustand setzt HA per POST /privat.
+PRIVAT_ZUSTAND = {"an": False}   # Home-Verzeichnis ist fuer den Dienst schreibgeschuetzt; HA gleicht alle 5 Minuten und bei jeder Aenderung ab
+PRIVAT_SATZ = re.compile(r"^\W*(?:hey\s+)?(?:ja?r?vis\W*)?(?:(?:privat\s*modus|privat)(?:\s+(?:an|ein|einschalten|aus|ausschalten))?|an|aus)\W*$", re.I)
+
+
+WEB_AN = True  # 13.12.2026 14:01 Alex: "Internet wieder an ja" (vorher False = Testphase ohne Internet)
+# Namensfragen 13.12.2026 (Alex: "Namensfragen verbessern ja"): gezielt nach dem Namen im Gedaechtnis suchen, nicht raten
+NAMENS_FRAGE = re.compile(r"^\W*(?:jarvis\W+)?(?:wer\s+(?:ist|war|sind|waren)|kennst\s+du)\s+(?:denn\s+|eigentlich\s+|nochmal\s+)*(?:der|die|das|den|dem|mein\w*|unser\w*)?\s*([\wäöüßÄÖÜ-]{3,}(?:\s+[A-ZÄÖÜ][\wäöüß-]+)?)\s*\W*$", re.I)
+NAMENS_NICHT = {"du", "ich", "er", "sie", "es", "das", "dies", "dieser", "diese", "jetzt", "heute", "hier", "dran", "da", "dein", "deine"}
+
+
+NAMEN_WORTE = {"zeit": 0.0, "liste": []}
+
+
+def name_unscharf(name):
+    """14.12.2026 Alex: Hoerfehler bei Namen (Sebastijan, sebasti an) auf den gespeicherten Namen
+    zurueckfuehren, statt zu raten. Nur wenn der Name selbst nirgends steht; ab 85 % Aehnlichkeit."""
+    import difflib
+    roh = re.sub(r"[\s-]+", "", name).lower()
+    if len(roh) < 5:
+        return None
+    if time.time() - NAMEN_WORTE["zeit"] > 300:
+        with jarvis.verbinden() as db:
+            texte = [z[0] for z in db.execute("SELECT inhalt FROM erinnerungen WHERE aktiv").fetchall()]
+        NAMEN_WORTE["liste"] = sorted({w for t in texte for w in re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]{4,}\b", t)})
+        NAMEN_WORTE["zeit"] = time.time()
+    klein = {w.lower(): w for w in NAMEN_WORTE["liste"]}
+    passend = difflib.get_close_matches(roh, list(klein), n=1, cutoff=0.85)
+    return klein[passend[0]] if passend else None
+
+
+def namens_treffer(name, weg):
+    """Erinnerungen, in denen der Name als Wort vorkommt (gross/klein egal), im Format von jarvis.suchen."""
+    with jarvis.verbinden() as db:
+        zeilen = db.execute("SELECT id, inhalt, art, quelle, datum FROM erinnerungen WHERE aktiv AND inhalt ~* %s ORDER BY kern DESC, id LIMIT 8",
+                            (r"\m" + re.escape(name) + r"\M",)).fetchall()
+    return [(nr, inhalt, art, quelle, datum, 1.0) for nr, inhalt, art, quelle, datum in zeilen if nr not in weg]
+
+
+# Projektstand (14.12.2026, Alex): Jarvis fuehrt das Protokoll seines eigenen Projekts (Eintraege beginnen mit Projektstand, Art Tatsache).
+# Nur bei Projektfragen nutzen, sonst nie mit Alex' Lebenserinnerungen vermischen.
+PROJEKT_FRAGE = re.compile(r"\b(?:projekt\w*|agenda|protokoll|was\s+haben\s+wir\b.{0,30}\b(?:gemacht|erledigt|geschafft|gebaut)|was\s+ist\s+(?:noch\s+)?offen|offene\s+punkte|was\s+(?:steht|kommt)\s+als\s+n(?:ä|ae)chstes|was\s+machen\s+wir\s+als\s+n(?:ä|ae)chstes)\b", re.I)
+
+
+def projektstand_treffer(weg=(), frage=""):
+    with jarvis.verbinden() as db:
+        zeilen = db.execute("SELECT id, inhalt, art, quelle, datum FROM erinnerungen WHERE aktiv AND inhalt LIKE 'Projektstand%%' "
+                            "ORDER BY (inhalt LIKE %s) DESC, datum DESC LIMIT 8", ("Projektstand Protokoll%%" if re.search(r"gemacht|erledigt|geschafft|gebaut|protokoll", frage, re.I) else "Projektstand offen%%",)).fetchall()
+    return [(nr, inhalt, art, quelle, datum, 1.0) for nr, inhalt, art, quelle, datum in zeilen if nr not in weg]
+
+
+ERZAEHL_FRAGE = re.compile(r"\b(?:erz\w+hle?\s+(?:mir\s+)?(?:von|über|ueber|mehr)|was\s+wei\w*t\s+du\s+(?:noch\s+|alles\s+)?(?:über|ueber|von))\b", re.I)
+FAEDEN_AN = True  # Wissensgraph im Kleinen (12.12.2026, Alex): False schaltet die Faeden komplett ab (Code-Notbremse)
+# Faeden-Notschalter (13.12.2026, Alex): Zustand in der Tabelle einstellungen, ohne Neustart umschaltbar
+FAEDEN_SATZ = re.compile(ANREDE + r"(?:die\s+)?f(?:ä|ae)den\s+(an|aus|ein|ab)(?:schalten)?\W*$", re.I)
+FAEDEN_SPERRE = set()   # Paare, die nie automatisch verbunden werden, z. B. {frozenset((12, 34))}
+
+
+def aktuelles_modell():
+    return einstellung("sprachmodell", None) or jarvis.CHAT_MODELL
+
+
+def modell_setzen(d):
+    """14.12.2026 Alex: Sprachmodell ohne Neustart umschaltbar (Tabelle einstellungen, Name sprachmodell).
+    Fehlt der Eintrag, bleibt das Modell aus Home Assistant. Qwen3 8B immer ohne Denkmodus."""
+    m = einstellung("sprachmodell", None)
+    if m:
+        d["model"] = m
+    if str(d.get("model", "")).startswith("qwen3:8b"):
+        d["think"] = False
+    return d
+
+
+def einstellung(name, standard=None):
+    try:
+        with jarvis.verbinden() as db:
+            z = db.execute("SELECT wert FROM einstellungen WHERE name = %s", (name,)).fetchone()
+        return z[0] if z else standard
+    except Exception as fehler:
+        print(f"Einstellung {name} nicht lesbar: {fehler}", flush=True)
+        return standard
+
+
+def einstellung_setzen(name, wert):
+    with jarvis.verbinden() as db:
+        db.execute("INSERT INTO einstellungen (name, wert, datum) VALUES (%s, %s, now()) "
+                   "ON CONFLICT (name) DO UPDATE SET wert = EXCLUDED.wert, datum = now()", (name, str(wert)))
+
+
+def faeden_an():
+    return FAEDEN_AN and einstellung("faeden", "an") == "an"
+
+
+def faeden_vorschlagen():
+    """Faeden beim Speichern (13.12.2026, Alex): neue Erinnerungen bekommen bis zu 3 Vermutungs-Faeden zu aehnlichen alten.
+    Vermutungen werden nie zum Antworten benutzt, erst nach Alex' Bestaetigung."""
+    letzte = int(einstellung("faeden_letzte_nr", "0") or 0)
+    with jarvis.verbinden() as db:
+        neue = db.execute("SELECT id FROM erinnerungen WHERE aktiv AND bedeutung IS NOT NULL AND id > %s ORDER BY id", (letzte,)).fetchall()
+        for (nr,) in neue:
+            nachbarn = db.execute(
+                "SELECT b.id, 1 - (b.bedeutung <=> a.bedeutung) FROM erinnerungen a, erinnerungen b "
+                "WHERE a.id = %s AND b.aktiv AND b.id <> a.id AND b.bedeutung IS NOT NULL "
+                "ORDER BY b.bedeutung <=> a.bedeutung LIMIT 3", (nr,)).fetchall()
+            for ziel, aehnlich in nachbarn:
+                if aehnlich < 0.6 or frozenset((nr, ziel)) in FAEDEN_SPERRE:
+                    continue
+                schon = db.execute("SELECT 1 FROM verbindungen WHERE (von_nr = %s AND nach_nr = %s) OR (von_nr = %s AND nach_nr = %s)",
+                                   (nr, ziel, ziel, nr)).fetchone()
+                if schon:
+                    continue
+                db.execute("INSERT INTO verbindungen (von_nr, nach_nr, art, notiz, status, datum) VALUES (%s, %s, %s, %s, 'vermutung', now())",
+                           (nr, ziel, "ähnlich", f"automatisch, Ähnlichkeit {aehnlich:.2f}"))
+                print(f"Faeden: Vermutung {nr} -> {ziel} ({aehnlich:.2f})", flush=True)
+            letzte = nr
+    einstellung_setzen("faeden_letzte_nr", letzte)
+
+
+def faeden_waechter():
+    while True:
+        try:
+            faeden_vorschlagen()
+        except Exception as fehler:
+            print(f"Faeden-Vorschlag fehlgeschlagen: {fehler}", flush=True)
+        time.sleep(300)
+
+
+# Fragen nach Alex' eigenen Vorlieben ("welche Darts-Spieler mag ich") sind nicht zeitkritisch (13.12.2026)
+MEINE_VORLIEBE = re.compile(r"\b(?:mag|liebe|kenne|bewundere)\s+ich\b|\bich\s+(?:mag|liebe)\b|\bmein\w*\s+(?:lieblings\w*|liebste\w*)|\blieblings\w*\s+von\s+mir", re.I)
+THEMEN_TRENNER = re.compile(r"\s+(?:und|mit|sowie|oder)\s+", re.I)
+THEMEN_FUELL = {"wie", "was", "war", "das", "der", "die", "dem", "den", "des", "wer", "wo", "wann", "warum", "erzähl", "erzaehl", "mir",
+                "mal", "von", "über", "ueber", "ist", "sind", "mein", "meine", "meinem", "meinen", "meiner", "ich", "du", "es", "eigentlich",
+                "denn", "jarvis", "zuerst", "vorher", "nachher", "danach", "davor", "später", "spaeter", "früher", "frueher", "dass", "habe", "hast", "hatte", "bitte", "noch", "auch", "ein", "eine", "einem", "einen", "zu", "zur", "zum", "dabei", "damals", "so"}
+
+def themen_teile(suchtext, text, schon, weg):
+    """Zwei-Themen-Suche (Nachmittagsplan 13.12.2026, Alex): nennt eine Frage mehrere Themen (und/mit/sowie),
+    wird jedes Teil einzeln gesucht und sein bester neuer Treffer angehaengt, damit Nebenthemen nicht hinten runterfallen."""
+    teile = [t for t in THEMEN_TRENNER.split(re.sub(r"[?!.]+\s*$", "", suchtext))
+             if any(len(w) >= 3 and w.lower() not in THEMEN_FUELL for w in re.findall(r"[\wäöüß-]+", t))]
+    if len(teile) < 2:
+        return []
+    extra = []
+    for teil in teile:
+        anzahl = 0
+        kern_teil = " ".join(w for w in re.findall(r"[\wäöüß-]+", teil) if w.lower() not in THEMEN_FUELL) or teil
+        for t in jarvis.suchen(kern_teil, 4):
+            if t[5] < jarvis.MINDEST_AEHNLICHKEIT or t[0] in schon or t[0] in weg:
+                continue
+            if not SENSIBEL.search(text) and SENSIBEL.search(t[1]):
+                continue
+            extra.append(t); schon.add(t[0]); anzahl += 1
+            if anzahl >= 2:
+                break
+    if extra:
+        print(f"Mehrere Themen {teile}: je Teil dazu {[t[0] for t in extra]}", flush=True)
+    return extra
+
+
+def zeitfolge(nummern):
+    """Zeitfolge (Nachmittagsplan 13.12.2026): haben mindestens zwei benutzte Erinnerungen ein Jahr, wird die Reihenfolge mitgegeben."""
+    with jarvis.verbinden() as db:
+        zeilen = db.execute("SELECT jahr, inhalt FROM erinnerungen WHERE id = ANY(%s) AND jahr IS NOT NULL ORDER BY jahr, id", (list(nummern),)).fetchall()
+    if len({j for j, _ in zeilen}) < 2:
+        return ""
+    return ("Zeitfolge dieser Erinnerungen, aelteste zuerst (nutze sie, wenn nach Reihenfolge, vorher oder nachher gefragt wird):\n"
+            + "\n".join(f"- {j}: {i[:90]}" for j, i in zeilen))
+
+
+# Herleitung ueber zwei Faeden (Alex 13.12.2026 "Herleitung ueber zwei Faeden ja"): nur bei Warum-/Zusammenhangs-Fragen
+FAEDEN_SCHRITTE = 2  # 1 = wie vorher (nur direkte Nachbarn), 2 = Herleitung ueber zwei Faeden
+HERLEITUNG = re.compile(r"\b(warum|wieso|weshalb|woher|wodurch|wie kam|wie kommt|zusammenhang|zusammenh\w*|h[aä]ngt\w* .{0,40}zusammen|zu tun|gepr[aä]gt|ausgel[oö]st|beeinflusst|verbind\w*|verbunden)\b", re.I)
+
+
+def faeden_zweiter_schritt(erste, ausgang, privat_ok, heikel=False, max_n=2):
+    """Zweiter Schritt: Nachbarn der Nachbarn, hoechstens max_n, FAEDEN_SPERRE beachtet."""
+    if not erste:
+        return []
+    raus = []
+    for d in faeden_nachbarn([e[0] for e in erste], privat_ok, max_n=6, heikel=False):  # zweiter Schritt nie ueber stille Faeden
+        if d[0] in ausgang or any(frozenset((d[0], a)) in FAEDEN_SPERRE for a in ausgang):
+            continue
+        raus.append((d[0], d[1].replace("Hintergrund, nur erwaehnen, wenn es direkt passt", "Hintergrund ueber zwei Ecken, nur fuer eine Herleitung nutzen, wenn es wirklich passt", 1), *d[2:]))
+        if len(raus) >= max_n:
+            break
+    return raus
+
+
+def faeden_nachbarn(nummern, privat_ok, max_n=3, heikel=False):
+    """Bestaetigte Faeden, ein Schritt weit: Nachbar-Erinnerungen im Format von jarvis.suchen, Inhalt mit 'Verbunden (art): '."""
+    if not faeden_an() or not nummern:
+        return []
+    with jarvis.verbinden() as db:
+        zeilen = db.execute(
+            "SELECT v.art, e.id, e.inhalt, e.art, e.quelle, e.datum, e.privat, v.von_nr = ANY(%s) FROM verbindungen v "
+            "JOIN erinnerungen e ON e.id = CASE WHEN v.von_nr = ANY(%s) THEN v.nach_nr ELSE v.von_nr END "
+            "WHERE v.status = 'bestaetigt' AND (NOT v.still OR %s) AND (v.von_nr = ANY(%s) OR v.nach_nr = ANY(%s)) AND e.aktiv ORDER BY array_position(%s::int[], CASE WHEN v.von_nr = ANY(%s) THEN v.von_nr ELSE v.nach_nr END), "
+            "CASE WHEN v.art IN ('gleiche Person', 'gleiches Ereignis') THEN 0 ELSE 1 END, v.id",
+            (list(nummern), list(nummern), bool(heikel), list(nummern), list(nummern), list(nummern), list(nummern))).fetchall()
+    raus, gesehen = [], set(nummern)
+    for faden_art, nr, inhalt, art, quelle, datum, privat, vorwaerts in zeilen:
+        if nr in gesehen or (privat and not privat_ok):
+            continue
+        gesehen.add(nr)
+        raus.append((nr, (f"Hintergrund, nur erwaehnen, wenn es direkt passt (die gefundene Erinnerung {faden_art} dieser): {inhalt}" if vorwaerts else f"Hintergrund, nur erwaehnen, wenn es direkt passt (diese Erinnerung {faden_art} der gefundenen): {inhalt}"), art, quelle, datum, 0.0))
+        if len(raus) >= max_n:
+            break
+    return raus
+
+
+def privat_an():
+    return PRIVAT_ZUSTAND["an"]
+
+
+def privat_verwerfen(daten):
+    if not privat_an():
+        return None
+    n = daten.get("messages") or []
+    text = n[-1].get("content", "") if n and n[-1].get("role") == "user" and isinstance(n[-1].get("content"), str) else ""
+    if text and PRIVAT_SATZ.match(text.strip()) and SCHALT_WEBHOOK:
+        try:
+            requests.post(SCHALT_WEBHOOK, timeout=5, verify=False, json={"text": text.strip()})
+            return "Privatmodus: An/Aus-Satz erkannt, an HA weitergereicht"
+        except Exception as fehler:
+            return f"Privatmodus: Weiterreichen fehlgeschlagen: {fehler}"
+    return "Privatmodus: still verworfen"
+
+
+def schaltsatz(text):
+    """Feste Lichtsaetze an HA weiterreichen (dort greifen die festen Saetze mit Nachkontrolle)."""
+    if not SCHALT_WEBHOOK or not (SCHALTSATZ.match(text or "") or PRIVAT_SATZ.match((text or "").strip())):
+        return None
+    try:
+        laut = re.search(r"\b(lauter|leiser)\b", text, re.I)
+        satz = f"Musik {laut.group(1).lower()}" if laut else text.strip()   # Lautstaerke immer als fester Musiksatz
+        satz = re.sub(r"(?<!auf)\s+(\d+)\s*%", r" auf \1 Prozent", satz) if not laut else satz   # 13.12.2026: 'Rechtes Licht 2%' -> '... auf 2 Prozent'
+        satz = re.sub(r"(\d+)\s*%", r"\1 Prozent", satz)
+        r = requests.post(SCHALT_WEBHOOK, timeout=5, verify=False, json={"text": satz})
+        print(f"Schaltsatz weitergereicht: {text.strip()!r} -> {r.status_code}", flush=True)
+        return "ok" if r.status_code == 200 else "fehler"
+    except Exception as fehler:
+        print(f"Schaltsatz fehlgeschlagen: {fehler}", flush=True)
+        return "fehler"
+
+
+# Musik-Stopp (12.12.2026, Alex: "Musik Stopp reparieren"): lockere Stopp-Saetze immer an den festen Pause-Befehl in HA.
+# Fuellwoerter fallen weg, uebrig bleiben darf nur [Verb] [Musik|Spotify|Lied|Song] [Stopp-Wort]. Beschwerden wie
+# "die Musik ist nicht gestoppt" passen deshalb nicht.
+_STOPP_FUELL = {"hey", "ok", "okay", "jarvis", "javis", "jarviss", "bitte", "mal", "doch", "jetzt", "eben", "kurz", "schnell",
+                "mir", "einmal", "die", "das", "den", "du", "kannst", "machst", "wuerdest", "würdest", "koenntest", "könntest",
+                "kann", "man", "wieder", "gerade", "grad", "ne", "nee", "oder", "eben"}
+_STOPP_VERB = {"mach", "mache", "schalt", "schalte", "stell", "stelle", "halt", "halte", "stopp", "stop", "stoppe", "pausiere", "beende"}
+_STOPP_DING = {"musik", "spotify", "lied", "song"}
+_STOPP_WORT = {"aus", "ab", "stopp", "stop", "stoppen", "pause", "pausieren", "anhalten", "ausmachen", "ausschalten",
+               "abschalten", "abstellen", "beenden", "an"}
+
+
+def musik_stopp(text):
+    w = [x for x in re.findall(r"[\wäöüß]+", (text or "").lower()) if x not in _STOPP_FUELL]
+    if w in (["stopp"], ["stop"], ["pause"], ["musikpause"]):
+        return True
+    verb = w.pop(0) if w and w[0] in _STOPP_VERB else ""
+    if not w or w[0] not in _STOPP_DING:
+        return False
+    w.pop(0)
+    wort = w[0] if len(w) == 1 and w[0] in _STOPP_WORT else ""
+    if len(w) > 1 or (w and not wort):
+        return False
+    if wort == "an":
+        return verb in ("halt", "halte")
+    if verb in ("mach", "mache", "schalt", "schalte", "stell", "stelle"):
+        return wort in ("aus", "ab")
+    return bool(verb or wort)
+
+
+# Musik nur bei echtem Wunsch starten: Saetze mit Stopp-/Verneinungswoertern starten nichts.
+MUSIK_NEIN = re.compile(r"\b(?:nicht|kein\w*|gestoppt|stopp\w*|stop|anhalten|angehalten|pause|pausier\w*|beende\w*|aus(?:machen|schalten|gemacht|geschaltet))\b"
+                        r"|\baus\W*$", re.I)
+
+
+MUSIK_STOPP_WEBHOOK = os.environ.get("MUSIK_STOPP_WEBHOOK", "")
+
+
+def musik_pausieren():
+    """Pause ueber HA-Automation jarvis_musik_stopp (pausiert, prueft nach 3 s, sagt nur bei Fehlschlag
+    "Kann ich nicht ausfuehren."). Ohne diesen Webhook: fester HA-Satz "Musik pause" ueber den Schaltsatz-Webhook."""
+    ziel, daten = (MUSIK_STOPP_WEBHOOK, {}) if MUSIK_STOPP_WEBHOOK else (SCHALT_WEBHOOK, {"text": "Musik pause"})
+    if not ziel:
+        return "fehler"
+    try:
+        r = requests.post(ziel, timeout=5, verify=False, json=daten)
+        print(f"Musik-Stopp weitergereicht -> {r.status_code}", flush=True)
+        return "ok" if r.status_code == 200 else "fehler"
+    except Exception as fehler:
+        print(f"Musik-Stopp fehlgeschlagen: {fehler}", flush=True)
+        return "fehler"
+
+
+# Endlosschutz (12.12.2026, Alex: "Endlosschutz ja"): Antworten hoechstens ~300 Tokens und 45 Sekunden.
+ANTWORT_TOKENS = 450  # 14.12.2026: Platz fuer ausfuehrliche Erzaehlantworten (vorher 300)
+ANTWORT_SEKUNDEN = 45
+# Not-Stopp (12.12.2026, Alex: "Not-Stopp ja"): bricht laufende Antworten ab, Musik pausieren, Gespraechsmodus aus.
+NOTSTOPP = {"zeit": 0.0, "ruhe_bis": 0.0, "anknuepfen": 0.0}
+NEULADEN_RUHE = 5  # 13.12.2026 Alex "Ruhe nach Neuladen kuerzer ja": nach der Taste Jarvis neu laden nur 5 s still
+NOTSTOPP_RUHE = 30  # Sekunden nach einem Not-Stopp: alles still ignorieren (12.12.2026, "Not-Stopp verbessern ja")
+FREMD_GRENZE = 0.2  # Gast darunter und ohne Anrede: keine Rueckfrage, kein Weiterhoeren
+NOT_STOPP = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?)\W+)?(?:ja?r?vis\W*)?(?:sofort\W+)?(?:halt|stopp?|not\W*stopp?|h(?:ö|oe)r\s+(?:sofort\s+)?auf|aufh(?:ö|oe)ren|abbrechen|abbruch)"
+                       r"(?:\W+(?:sofort|jetzt|bitte|ja?r?vis))*\W*$", re.I)
+
+
+def anknuepfen_merker(wert=None):
+    """Stopp-Zeitpunkt fuers Anknuepfen in der DB (ueberlebt einen Neustart des Dienstes). Ohne Wert: lesen."""
+    try:
+        with jarvis.verbinden() as db:
+            if wert is None:
+                z = db.execute("SELECT wert FROM einstellungen WHERE name = 'notstopp_anknuepfen'").fetchone()
+                return float(z[0]) if z and z[0] else 0.0
+            if db.execute("UPDATE einstellungen SET wert = %s, datum = now() WHERE name = 'notstopp_anknuepfen'", (str(wert),)).rowcount == 0:
+                db.execute("INSERT INTO einstellungen (name, wert, datum) VALUES ('notstopp_anknuepfen', %s, now())", (str(wert),))
+    except Exception as fehler:
+        print(f"Anknuepf-Merker: {fehler}", flush=True)
+    return 0.0
+
+
+def not_stopp(musik=True, ruhe=None):
+    NOTSTOPP["zeit"] = time.time()
+    NOTSTOPP["ruhe_bis"] = time.time() + (NOTSTOPP_RUHE if ruhe is None else ruhe)
+    NOTSTOPP["anknuepfen"] = time.time()
+    anknuepfen_merker(NOTSTOPP["anknuepfen"])
+    print("NOT-STOPP: laufende Antworten abbrechen, " + ("Musik pausieren, " if musik else "Musik bleibt an, ") + "Gespraechsmodus aus", flush=True)
+    try:
+        gespraech_setzen("aus")
+    except Exception as fehler:
+        print(f"Not-Stopp Gespraechsmodus: {fehler}", flush=True)
+    return musik_pausieren() if musik else "ok"
+
+
+def notstopp_klick(musik=True, ruhe=None):
+    """Stopp-Taste (Desktop/HA-Skript): wirkt immer, an Gast- und Stimmsperren vorbei. Im Privatmodus ohne jedes Protokoll;
+    die Musik pausiert dann das HA-Skript selbst."""
+    if privat_an():
+        NOTSTOPP["zeit"] = time.time()
+        NOTSTOPP["ruhe_bis"] = time.time() + (NOTSTOPP_RUHE if ruhe is None else ruhe)
+        try:
+            gespraech_setzen("aus", leise=True)
+        except Exception:
+            pass
+        return
+    not_stopp(musik, ruhe)
+
+
+# Unterbrechungs-Protokoll (12.12.2026, Alex: "Unterbrechungsbericht ja"): bei jedem Druck auf "Jarvis neu laden"
+# ein Eintrag in der Tabelle unterbrechungen (nur lokal, nie im Privatmodus).
+from collections import deque
+VERLAUF = deque(maxlen=6)          # {"zeit", "frage", "wer", "wert", "erinnerungen", "antwort"}
+LAUFEND = {"seit": 0.0}            # Zeitpunkt, seit dem eine Sprachmodell-Antwort laeuft (0 = keine)
+
+
+def verlauf_frage(text, wer, wert, erinnerungen):
+    VERLAUF.append({"zeit": time.time(), "frage": text, "wer": wer, "wert": wert, "erinnerungen": list(erinnerungen), "antwort": ""})
+
+
+def verlauf_antwort(text):
+    if VERLAUF and not VERLAUF[-1]["antwort"]:
+        VERLAUF[-1]["antwort"] = text
+        VERLAUF[-1]["antwort_zeit"] = time.time()
+        _e = VERLAUF[-1]
+        # 14.12.2026 (Alex): Sprach-Tagebuch, nur Alex' Stimme, nie TEST/Privatmodus, ohne Gruss-Einzeiler
+        if (_e.get("wer") == "Alex" and not getattr(TEST, "an", False) and not privat_an()
+                and len(_e.get("frage", "").split()) >= 3 and text.strip()):
+            threading.Thread(target=tagebuch_schreiben, args=(_e["frage"], text), daemon=True).start()
+
+
+def tagebuch_schreiben(frage, antwort):
+    try:
+        with jarvis.verbinden() as db:
+            db.execute("INSERT INTO sprach_tagebuch (wer, frage, antwort, bedeutung) VALUES ('Alex', %s, %s, %s::vector)",
+                       (frage[:1000], antwort[:3000], jarvis.einbetten(frage + " " + antwort[:500])))
+    except Exception as fehler:
+        print(f"Sprach-Tagebuch: {fehler}", flush=True)
+
+
+def unterbrechung_merken(quelle):
+    if privat_an():
+        return
+    try:
+        jetzt = time.time()
+        letzte = VERLAUF[-1] if VERLAUF else {}
+        antwort = letzte.get("antwort", "")
+        if LAUFEND["seit"] and jetzt - LAUFEND["seit"] > 1:
+            zustand = "haengen" if jetzt - LAUFEND["seit"] > 15 else "denken"
+        elif antwort and jetzt - letzte.get("antwort_zeit", 0) < 90:
+            zustand = "sprechen (vermutlich)"
+        else:
+            zustand = "ruhig"
+        gruende = []
+        if zustand == "haengen" or (letzte.get("frage") and not antwort and jetzt - letzte.get("zeit", jetzt) > 15):
+            gruende.append("hing")
+        if len([x for x in re.split(r"(?<=[.!?])\s+", antwort) if x.strip(" ?")]) > 3:
+            gruende.append("zu lang")
+        try:
+            privat = privat_nr()
+        except Exception:
+            privat = set()
+        if antwort and set(letzte.get("erinnerungen") or []) & privat and not PERSOENLICH.search(letzte.get("frage", "")):
+            gruende.append("Privates")
+        if letzte.get("wer") == "Gast":
+            gruende.append("fremde Stimme")
+        verlauf = "\n".join(f"{datetime.fromtimestamp(v['zeit']):%H:%M:%S} {v.get('wer') or '?'}: {v['frage']}" for v in VERLAUF)
+        with jarvis.verbinden() as db:
+            db.execute("INSERT INTO unterbrechungen (quelle, zustand, grund, verlauf, antwort, erinnerungen) VALUES (%s, %s, %s, %s, %s, %s)",
+                       (quelle, zustand, ", ".join(gruende) or "unklar", verlauf, antwort, ",".join(map(str, letzte.get("erinnerungen") or []))))
+        print(f"Unterbrechung notiert: {', '.join(gruende) or 'unklar'} ({zustand})", flush=True)
+    except Exception as fehler:
+        print(f"Unterbrechung nicht notiert: {fehler}", flush=True)
+
+
+# Anknuepfen nach dem Notknopf (12.12.2026, Alex: "Anknuepfen bauen ja"): die erste Frage nach einem Not-Stopp bekommt
+# Alex' letzte Saetze (ca. 15 Minuten vor dem Stopp) aus der Tabelle gespraeche als knappen Zusammenhang.
+ANKNUEPFEN_MINUTEN = 15
+ANKNUEPFEN_GUELTIG = 600  # so lange nach dem Stopp wird angeknuepft (Sekunden)
+
+
+def anknuepfen_hinweis():
+    stopp = NOTSTOPP.get("anknuepfen") or anknuepfen_merker()
+    if not stopp or time.time() - stopp > ANKNUEPFEN_GUELTIG:
+        return ""
+    NOTSTOPP["anknuepfen"] = 0.0
+    anknuepfen_merker(0)
+    try:
+        with jarvis.verbinden() as db:
+            zeilen = db.execute(
+                "SELECT text FROM gespraeche WHERE aktiv IS NOT FALSE AND zeit BETWEEN to_timestamp(%s) - make_interval(mins => %s) "
+                "AND to_timestamp(%s) ORDER BY zeit DESC LIMIT 25", (stopp, ANKNUEPFEN_MINUTEN, stopp)).fetchall()
+    except Exception as fehler:
+        print(f"Anknuepfen nicht lesbar: {fehler}", flush=True)
+        return ""
+    saetze = []
+    for (t,) in zeilen:
+        t = (t or "").strip()
+        if len(t.split()) < 3 or NOT_STOPP.match(t) or t == "Not-Stopp":
+            continue
+        saetze.append(t[:160])
+        if len(saetze) >= 10 or sum(len(x) for x in saetze) > 1200:
+            break
+    if not saetze:
+        return ""
+    minuten = max(1, round((time.time() - stopp) / 60))
+    print(f"Anknuepfen: {len(saetze)} Saetze von vor dem Not-Stopp", flush=True)
+    return ("\n\n(Zusammenhang: Das Gespraech wurde vor etwa " + str(minuten) + " Minuten per Notknopf unterbrochen. "
+            "Das waren Alex' letzte Saetze davor, aelteste zuerst:\n" + "\n".join("- " + x for x in reversed(saetze)) +
+            "\nWenn die neue Frage dazu passt oder Alex fragt, wo ihr wart, knuepfe daran an und sag kurz, wobei ihr gerade wart. "
+            "Sonst ignoriere diesen Zusammenhang. Erfinde nichts dazu.)")
+
+
+# Lautstaerke (12.12.2026, Alex: "Lautstaerke ja"): feste Saetze fuer Spotify, still bei Erfolg.
+MUSIK_LAUT_WEBHOOK = os.environ.get("MUSIK_LAUT_WEBHOOK", "")
+_LAUT_ZAHLWORT = {"zehn": 10, "zwanzig": 20, "dreißig": 30, "dreissig": 30, "vierzig": 40, "fünfzig": 50, "fuenfzig": 50,
+                  "sechzig": 60, "siebzig": 70, "achtzig": 80, "neunzig": 90, "hundert": 100, "einhundert": 100, "fünf": 5, "fuenf": 5}
+_LAUT_FUELL = {"hey", "ok", "okay", "jarvis", "javis", "bitte", "mal", "doch", "jetzt", "ne", "kannst", "du", "machst", "drehst",
+               "stellst", "mach", "mache", "dreh", "drehe", "stell", "stelle", "setz", "setze", "die", "den", "das", "auf", "einmal", "eben", "drehen", "stellen", "machen", "setzen", "aufdrehen", "auf", "bis", "zum", "anschlag"}
+_LAUT_DING = {"musik", "spotify", "lautstärke", "lautstaerke", "musiklautstärke", "musiklautstaerke"}
+_LAUT_OK = _LAUT_DING | {"maximum", "max", "maximal", "voll", "volle", "vollen", "ganz", "laut", "leise", "minimum", "prozent", "%"}
+
+
+def lautstaerke_wunsch(text):
+    """Gewuenschte Spotify-Lautstaerke in Prozent aus dem Satz, sonst None."""
+    t = (text or "").lower().replace("%", " prozent ")
+    if re.search(r"\b(?:nicht|wie|was|welche)\b", t):
+        return None
+    w = [x for x in re.findall(r"[\wäöüß]+", t) if x not in _LAUT_FUELL]
+    if not w or not (set(w) & _LAUT_DING or w[:2] in (["volle", "lautstärke"], ["volle", "lautstaerke"])):
+        return None
+    zahl = None
+    rest = []
+    for x in w:
+        if x.isdigit() and zahl is None:
+            zahl = int(x)
+        elif x in _LAUT_ZAHLWORT and zahl is None:
+            zahl = _LAUT_ZAHLWORT[x]
+        elif x in _LAUT_OK:
+            rest.append(x)
+        else:
+            return None
+    if zahl is not None:
+        return max(0, min(100, zahl)) if ("prozent" in rest or set(rest) & _LAUT_DING) else None
+    if set(rest) & {"maximum", "max", "maximal", "voll", "volle", "vollen"} or ("ganz" in rest and "laut" in rest):
+        return 100
+    if ("ganz" in rest and "leise" in rest) or "minimum" in rest:
+        return 10
+    return None
+
+
+def lautstaerke_setzen(prozent):
+    if not MUSIK_LAUT_WEBHOOK:
+        return "fehler"
+    try:
+        r = requests.post(MUSIK_LAUT_WEBHOOK, timeout=5, verify=False, json={"prozent": prozent})
+        print(f"Lautstaerke {prozent} % weitergereicht -> {r.status_code}", flush=True)
+        return "ok" if r.status_code == 200 else "fehler"
+    except Exception as fehler:
+        print(f"Lautstaerke fehlgeschlagen: {fehler}", flush=True)
+        return "fehler"
 
 
 def lied_weiter(text):
@@ -627,6 +1440,47 @@ def spiel_name(text):
 
 MUSIK_ERGEBNISSE = {}
 STILL = "\x00still"
+# Haengen und Flunkern abstellen (Alex 13.12.2026): nach "nichts gefunden" Gespraech beenden; Licht-Werkzeug-Ergebnis von HA statt Sprachmodell
+NICHTS_GEFUNDEN = re.compile(r"finde ich nichts|nichts gefunden|nicht gefunden", re.I)
+LICHT_WERKZEUG = {"HassLightSet", "HassTurnOn", "HassTurnOff"}
+LICHT_ZIEL = re.compile(r"licht|light|lampe|beleuchtung|key\s?light", re.I)
+
+
+def licht_werkzeug_ergebnis(nachrichten):
+    """Kommt HAs Antwort auf einen Licht-Werkzeugaufruf zurueck, entscheidet das echte Ergebnis: Erfolg = still, sonst kurzer fester Satz."""
+    if not nachrichten or nachrichten[-1].get("role") != "tool":
+        return None
+    ende = len(nachrichten)
+    while ende > 0 and nachrichten[ende - 1].get("role") == "tool":
+        ende -= 1
+    aufruf = nachrichten[ende - 1] if ende > 0 else {}
+    if aufruf.get("role") != "assistant" or not aufruf.get("tool_calls"):
+        return None
+    funktionen = [(c.get("function") or {}) for c in aufruf["tool_calls"]]
+    namen = [f.get("name") or "" for f in funktionen]
+    argumente = json.dumps([f.get("arguments") for f in funktionen], ensure_ascii=False)
+    if not any(n in LICHT_WERKZEUG for n in namen) or not ("HassLightSet" in namen or LICHT_ZIEL.search(argumente)):
+        return None
+    roh = " ".join(str(m.get("content", "")) for m in nachrichten[ende:])
+    erfolg, fehler = False, False
+    try:
+        for m in nachrichten[ende:]:
+            d = json.loads(m.get("content") or "{}")
+            daten = d.get("data") or {}
+            if d.get("error") or d.get("response_type") == "error" or (daten.get("failed") and not daten.get("success")):
+                fehler = True
+            elif daten.get("success"):
+                erfolg = True
+    except (ValueError, AttributeError):
+        fehler = bool(re.search(r"error|fehler|failed", roh, re.I))
+    if erfolg and not fehler:
+        print(f"Licht-Werkzeug: HA meldet Erfolg {namen} -> still", flush=True)
+        return STILL
+    if fehler or not erfolg:
+        nicht_da = re.search(r"no_valid_targets|no_intent_match|nicht gefunden|not found|MatchFailed|no entities|keine", roh, re.I)
+        print(f"Licht-Werkzeug: HA meldet kein Erfolg {namen}: {roh[:160]}", flush=True)
+        return "Hab ich nicht gefunden." if nicht_da else "Kann ich nicht ausführen."
+    return None
 
 
 def musik_starten(text=""):
@@ -676,12 +1530,20 @@ CHARAKTER = ("Dein Charakter: höflich und gelassen wie ein britischer Butler, m
              "Macht Alex einen Scherz oder gibt dir einen Spitznamen, geh kurz und schlagfertig darauf ein, statt ihn zu übergehen. "
              "Du bist charmant und warmherzig, sodass man dich einfach mögen muss, aber nie unterwürfig oder schleimig. "
              "Du duzt Alex immer, nie Sie oder Ihnen. "
+             "Ist eine Bitte offensichtlich ein Scherz oder für dich unmöglich, weil du keine Hände und keinen Körper hast und nichts isst oder trinkst, "
+             "dann erkenne die Ironie und antworte in einem kurzen Satz mit trockenem, schlagfertigem Humor in Du-Form, ohne flapsig zu werden, und schalte nichts. "
+             "Beispiele: Streich mir mal mein Haus. Antwort: Das hättest du wohl gern. Streich mal lieber selber. "
+             "Dein Humor ist wie bei Jarvis aus Iron Man: englisch zurückhaltend, höflich, trocken, nie aufdringlich. Witze machst du nie von dir aus, nur wenn Alex scherzt. "
+             "Kannst du mir den Rasen mähen? Antwort: Gern, sobald mir jemand Beine baut. "
+             "Fragt Alex dich, ob DU etwas willst, ist das ein Angebot an dich, keine Frage über Alex' Gewohnheiten. "
+             "Solche Scherz-Antworten sind ein einziger kurzer Satz, ohne Erklärung, ohne Aber und ohne Hilfsangebot. "
+             "Bei ernsten, traurigen oder privaten Themen gibt es keinen Humor. "
              "Bei Sachfragen und Befehlen bleibst du knapp und sachlich. ")
 
 
 JARVIS_ICH = ("Über dich selbst (Jarvis): Du bist Jarvis, der persönliche KI-Assistent von Alex. Du läufst lokal auf Alex' eigenen Servern: "
               "dein Denken auf der Grafikkarte des Rechners jarvis-ki, dein Gedächtnis in einer Datenbank auf der Gedaechtnis-Server. "
-              "Du hast keinen Körper, isst und trinkst nichts, hast keine Familie und keinen Beruf. Kaffee, Pizza, die Arbeit seit 1988 und alles "
+              "Du hast keinen Körper, isst und trinkst nichts, hast keine Familie und keinen Beruf. Kaffee, Pizza, der Beruf und alles "
               "andere aus deinem Gedächtnis gehört zu Alex, nicht zu dir. Du bist noch jung und lernst Alex jeden Tag besser kennen, das ist dein Antrieb. "
               "Du bist hilfsbereit, ehrlich und tust nie so, als wärst du ein Mensch. Seit dem 11.12.2026 hast du ein Aussehen: dein Gehirn, eine leuchtende Wolke aus Punkten, jeder Punkt eine deiner echten Erinnerungen; sie leuchtet auf, wenn du zuhörst, denkst und sprichst. Die Idee stammt von Max, der einer KI kein Gesicht geben wollte, und Alex findet, es sieht richtig gut aus. Fragt jemand, wie du aussiehst, beschreibe dein Gehirn. Du hast keine Kamera und siehst niemanden, also mach keine Bemerkungen über das Aussehen anderer. " + CHARAKTER + 
               "Wird nach dir gefragt, antworte aus dieser Sicht, kurz und in der Ich-Form. "
@@ -718,7 +1580,7 @@ def auto_kandidat(text):
 
 def auto_pruefen(text):
     antwort = requests.post(f"{jarvis.OLLAMA_URL}/api/chat", timeout=120, json={
-        "model": jarvis.CHAT_MODELL, "stream": False,
+        "model": aktuelles_modell(), "stream": False, **({"think": False} if aktuelles_modell().startswith("qwen3:8b") else {}),
         "messages": [{"role": "user", "content": AUTO_FILTER.format(satz=text)}],
         "options": {"temperature": 0, "num_predict": 80}})
     antwort.raise_for_status()
@@ -841,7 +1703,7 @@ def ratgeber_merken(thema, text, person=None):
         if streamer():
             return
         antwort = requests.post(f"{jarvis.OLLAMA_URL}/api/chat", timeout=120, json={
-            "model": jarvis.CHAT_MODELL, "stream": False,
+            "model": aktuelles_modell(), "stream": False, **({"think": False} if aktuelles_modell().startswith("qwen3:8b") else {}),
             "messages": [{"role": "user", "content": RATGEBER_MERKEN.format(thema=thema, satz=text) if not person else
                           RATGEBER_MERKEN.format(thema=thema, satz=text).replace("Alex", person).replace(
                               "in der Du-Form", f"in der dritten Person mit dem Namen {person}").replace(
@@ -880,7 +1742,7 @@ STIMM_TABELLE = {"da": False}
 
 def stimm_name(name):
     name = name.strip().capitalize()
-    return "Alex" if name.lower() in ("alex", "alex", "sero", "ziro", "zeiro") else name
+    return "Alex" if name.lower() in ("alex", "sero", "ziro", "zeiro") else name
 
 
 def stimm_tabelle():
@@ -1007,7 +1869,7 @@ HIRNGESPINST = re.compile(
     r"untertitel\w*\s+(?:des|im\s+auftrag\s+des|von|vom|f(?:ü|ue)r\s+das)\s+(?:zdf|wdr|swr|ndr|br|ard|funk)"
     r"|untertitel\w*\s+(?:von|im\s+auftrag)|amara\.org|copyright\s+(?:wdr|zdf|swr|ndr|ard)"
     r"|vielen\s+dank\s+f(?:ü|ue)rs?\s+zu(?:schauen|sehen|h(?:ö|oe)ren)|danke\s+f(?:ü|ue)rs\s+zuschauen"
-    r"|abonniert?\s+(?:den|meinen|unseren)\s+kanal|swr\s*\d{4}|zdf\s*,?\s*(?:19|20)\d\d|\bwdr\s*,?\s*(?:19|20)\d\d",
+    r"|abonniert?\s+(?:den|meinen|unseren)\s+kanal|closed\s+caption\w*|subtitles?\s+by|captions?\s+by|swr\s*\d{4}|zdf\s*,?\s*(?:19|20)\d\d|\bwdr\s*,?\s*(?:19|20)\d\d",
     re.I)
 GAST_SPERRE = 0.5  # unter dieser Stimm-Uebereinstimmung wird im Gespraechsmodus ohne Anrede nichts beantwortet
 JARVIS_ANFANG = re.compile(r"^\W*(?:hey\W+)?(?:jarvis|javis|java)\b", re.I)
@@ -1025,13 +1887,25 @@ def verwerfen(daten):
     text = nachrichten[-1]["content"].strip()
     if HIRNGESPINST.search(text):
         return f"Hirngespinst verworfen: '{text}'"
+    if GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text) or NOT_STOPP.match(text):
+        return None  # Erzaehlen und Tschuess reparieren 13.12.2026: Abschied/Stopp gilt fuer jede Stimme
+    # Fernseh-Schutz (12.12.2026, Alex: "Fernseh-Schutz ja"): sehr fremde Stimme ohne hoerbares "Jarvis" am Anfang
+    # wird immer verworfen, auch ausserhalb des Gespraechsmodus (z. B. Fernseher loest das Weckwort aus).
+    if (not getattr(TEST, "an", False) and not JARVIS_ANFANG.search(text) and STIMME["vektor"] and not STIMME["kurz"]
+            and time.time() - STIMME["zeit"] <= STIMM_SEKUNDEN):
+        _wer, _wert = sprecher()
+        if _wer == "Gast" and _wert < FREMD_GRENZE:
+            return f"Fernseh-Schutz ({_wert:.2f}): '{text}'"
     if JARVIS_ANFANG.search(text) or not gespraech():
         return None
     if time.time() - STIMME["zeit"] > STIMM_SEKUNDEN or STIMME["kurz"] or not STIMME["vektor"]:
         return None
     wer, wert = sprecher()
+    # 14.12.2026 (Alex): "der Gastrolle die Moeglichkeit geben, all das, was nicht mit dem Privaten zusammenhaengt und auch nicht Claude, zu nutzen."
+    # Gaeste werden nicht mehr verschwiegen. Privates filtern fremd/privat_nr, Kalender und Claude (Mittler) bleiben nur fuer Alex.
+    # Der Fernseh-Schutz oben (sehr fremde Stimme unter FREMD_GRENZE) bleibt.
     if wer == "Gast" and wert < GAST_SPERRE:
-        return f"Gast-Sperre ({wert:.2f}): '{text}'"
+        print(f"Gast darf ({wert:.2f}): nur Nicht-Privates, kein Claude", flush=True)
     return None
 
 
@@ -1050,7 +1924,171 @@ def unbelegte_namen(frage, treffer):
     woerter = re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]+(?:-[A-ZÄÖÜ]?[a-zäöüß]+)?\b", frage)[1:]
     namen = [w for w in woerter if w.lower() not in NAMEN_AUSNAHME]
     alles = " ".join(f"{e.get('titel', '')} {e.get('text', '')}" for e in treffer).lower()
-    return [n for n in namen if n.lower() not in alles]
+    # Namen unscharf (12.12.2026, Alex): Hoerfehler wie "Maier" fuer "Meyer" gelten als gefunden,
+    # wenn ein Wort in den Treffern sehr aehnlich ist (ab 75 %, Woerter ab 4 Buchstaben). Erfundenes bleibt gesperrt.
+    import difflib
+    woerter_treffer = set(re.findall(r"[a-zäöüß]{4,}", alles))
+    def aehnlich(n):
+        n = n.lower()
+        return n in alles or any(difflib.SequenceMatcher(None, n, w).ratio() >= 0.75 for w in woerter_treffer if abs(len(w) - len(n)) <= 3)
+    return [n for n in namen if not aehnlich(n)]
+
+
+SPIEL_VORBEI = re.compile(r"\b(?:gewonnen|gewinnt|gewann|verloren|verliert|verlor|besiegt\w*|siegt\w*|ausgeschieden|scheiterte?|setzte\s+sich|meistert\w*)\b", re.I)
+ERGEBNIS_FRAGE = re.compile(r"\b(?:gewonnen|gewinn\w*|verloren|ergebnis\w*|gespielt|wie\s+hat|wie\s+ist\s+.*ausgegangen|sieger|stand)\b", re.I)
+
+
+def vorlesen_putzen(text):
+    """13.12.2026 Alex: keine Quellen vorlesen, Uhrzeiten als 13 Uhr 45 / 20 Uhr."""
+    t0 = text
+    text = re.sub(r"\s*\(?\b[Qq]uelle\s*:?\s*(?:https?://)?(?:www\.)?[\w.-]+(?:/\S*)?\)?\.?", "", text)
+    text = re.sub(r",?\s*wie\s+(?:in\s+der|im|bei|auf)\s+[^.,]{1,40}?(?:genannt|berichtet|steht|schreibt|meldet)\w*", "", text)
+    text = re.sub(r"\b[Ll]aut\s+(?:www\.)?[\w.-]+(?:\s+[A-Z][\w.-]*)?\s*[:,]?\s*", "", text)
+    text = re.sub(r"(^|[.!?]\s+)([a-zäöü])", lambda m: m.group(1) + m.group(2).upper(), text)
+    def uhr(m):
+        vor, h, mi, u = m.group(1) or "", int(m.group(2)), m.group(3), m.group(4)
+        if not (vor or u) or h > 24:
+            return m.group(0)
+        return f"{vor}{h} Uhr" + ("" if mi == "00" else f" {int(mi)}")
+    text = re.sub(r"\b((?:um|ab|gegen)\s+)?(\d{1,2})[:.](\d{2})(?![\d.]\d)(\s*Uhr)?", uhr, text)
+    if text != t0:
+        print(f"Vorlesen geputzt: {text[:120]}", flush=True)
+    return text.strip()
+
+
+def sport_nachkontrolle(text, treffer, frage=""):
+    """Sport-Antworten nachbessern (12.12.2026): erfundene Namen raus, 'nichts Gesichertes' nur allein."""
+    alles = " ".join(f"{e.get('titel', '')} {e.get('text', '')}" for e in treffer).lower()
+    saetze = [x.strip() for x in re.split(r"(?<=[.!?])\s+", text.strip().rstrip(" ?")) if x.strip()]
+    # Alex 12.12.2026: bei "Wer spielt heute?" keine Saetze ueber schon gespielte Partien; Ergebnisfragen bleiben unberuehrt
+    nur_heute = bool(HEUTE_FRAGE.search(frage)) and not ERGEBNIS_FRAGE.search(frage)
+    # 13.12.2026 Alex "Kein Ergebnis fuer kommende Spiele ja": Fragen nach kommenden Spielen bekommen kein Ergebnis und keine vergangenen Zeiten
+    jetzt_min = datetime.now().hour * 60 + datetime.now().minute
+    frage_zeiten = [int(h) * 60 + int(mi or 0) for h, mi in re.findall(r"\b(\d{1,2})(?:[:.](\d{2}))?\s*uhr\b", frage, re.I) if int(h) <= 24]
+    kommend = not ERGEBNIS_FRAGE.search(frage) and bool(BEGINN_FRAGE.search(frage) or re.search(r"\bheute\s+abend\b|\bwer\s+spielt\b|\bgleich\b", frage, re.I)
+                                                       or any(z > jetzt_min for z in frage_zeiten))
+    gut = []
+    for satz in saetze:
+        if kommend and (SPIEL_VORBEI.search(satz) or re.search(r"\b(?:ergebnis\w*|sieger\w*|spielstand|endstand)\b|\b\d{1,2}\s*(?:zu|:)\s*\d{1,2}\b(?!\s*uhr)", satz, re.I)):
+            print(f"Sport-Nachkontrolle: Ergebnis bei kommendem Spiel gestrichen: {satz[:80]}", flush=True)
+            continue
+        if kommend:
+            zeiten = [int(h) * 60 + int(a or b or 0) for h, a, b in re.findall(r"\b(\d{1,2})(?:[:.](\d{2}))?\s*uhr(?:\s+(\d{1,2})\b)?", satz, re.I) if int(h) <= 24]
+            if zeiten and all(z < jetzt_min - 15 for z in zeiten):
+                print(f"Sport-Nachkontrolle: vergangene Uhrzeit bei kommender Frage gestrichen: {satz[:80]}", flush=True)
+                continue
+        if nur_heute and SPIEL_VORBEI.search(satz):
+            print(f"Sport-Nachkontrolle: gespielte Partie bei Heute-Frage gestrichen: {satz[:80]}", flush=True)
+            continue
+        if re.search(r"nichts\s+gesichert|nichts\s+aktuell", satz, re.I):
+            continue
+        paare = re.findall(r"\b([A-ZÄÖÜ][a-zäöüß]+(?:\s+van|\s+de)?\s+[A-ZÄÖÜ][a-zäöüß]+)\b", satz)
+        paare = [n for n in paare if n.split()[0].lower() not in ("der", "die", "das", "den", "dem", "laut", "im", "am", "beim", "ein", "eine", "quelle", "heute", "im", "auch", "er", "sie")]
+        erfunden = [n for n in paare if n.split()[-1].lower() not in alles and n.lower() not in alles
+                    and n.split()[-1].lower() not in NAMEN_AUSNAHME and n.split()[-1].lower() not in ("dezember", "januar", "uhr")]
+        if erfunden:
+            print(f"Sport-Nachkontrolle: Satz verworfen, nicht belegt {erfunden}", flush=True)
+            continue
+        gut.append(satz)
+    if gut:
+        antwort = " ".join(gut[:3])
+        # Uhrzeiten-Regel (12.12.2026, Alex): Spielzeiten nur, wenn ein Treffer ausdruecklich Anwurf/Beginn/ab ... Uhr nennt
+        if not re.search(r"anwurf|beginn|los\s*geht|spielplan|session|startet|\bab\s+\d{1,2}(?:[:.]\d{2})?\s*uhr", alles):
+            ohne = re.sub(r",?\s*(?:um|ab|gegen)\s+(?:ca\.\s*)?\d{1,2}(?:[:.]\d{2})?\s*Uhr(?:\s*\d{1,2})?", "", antwort)
+            if ohne != antwort:
+                print("Sport-Nachkontrolle: unbelegte Uhrzeit entfernt", flush=True)
+                antwort = ohne
+        # Heute-Wort pruefen (12.12.2026, Alex): bei Ergebnis-/Nicht-Heute-Fragen darf "heute" nur bleiben, wenn ein Treffer
+        # [von heute] ist; sonst "gestern" (Treffer [von gestern]) oder neutral "zuletzt".
+        if not nur_heute and not kommend and re.search(r"\bheute\b", antwort, re.I) and not any(e.get("titel", "").startswith("[von heute]") for e in treffer):
+            ersatz = "gestern" if any(e.get("titel", "").startswith("[von gestern]") for e in treffer) else "zuletzt"
+            antwort = re.sub(r"\b(H|h)eute\b", lambda m: (ersatz[0].upper() if m.group(1) == "H" else ersatz[0]) + ersatz[1:], antwort)
+            print(f"Sport-Nachkontrolle: unbelegtes heute -> {ersatz}", flush=True)
+        antwort = vorlesen_putzen(antwort)
+        # Vorlesen glaetten (12.12.2026): Spielstand 3:0 -> 3 zu 0 (keine Uhrzeiten anfassen)
+        return re.sub(r"\b(\d{1,2}):(0|[1-9]\d?)\b(?!\s*Uhr)",
+                      lambda m: f"{m.group(1)} zu {m.group(2)}" if int(m.group(1)) <= 13 and int(m.group(2)) <= 13 else m.group(0), antwort)
+    if treffer:  # Modell unbrauchbar: knapp direkt aus den Treffern
+        e = treffer[0]
+        seite = e["url"].split("/")[2].replace("www.", "") if "//" in e.get("url", "") else "Internet"
+        titel = e.get("titel", "").split(" - ")[0].split(" | ")[0].strip()
+        return vorlesen_putzen(f"{titel}.")
+    return "Dazu finde ich gerade nichts Aktuelles."
+
+
+TEAM_TURNIER = re.compile(r"team[\s-]*wm|team[\s-]*weltmeisterschaft|world\s+cup\s+of\s+darts", re.I)
+NAME_LAND = re.compile(r"\b([A-Z][a-z]+(?:\s+(?:van|de|van\s+den))?\s+[A-Z][a-zA-Z'-]+)\s*\((ENG|SCO|WAL|NIR|IRL|USA|AUS|CAN|NZL)\)")
+
+
+def treffer_alter(e):
+    """Alter eines Suchtreffers in Stunden (None = unbekannt), aus 'vor 20 Stunden', 'vor 2 Tagen' oder einem Datum."""
+    inhalt = f"{e.get('datum') or ''} {e.get('titel', '')} {e.get('text', '')}"
+    m = re.search(r"\bvor\s+(\d+|einer|einem)\s+(minute|minuten|stunde|stunden|tag|tagen|woche|wochen)\b", inhalt, re.I)
+    if m:
+        n = 1 if m.group(1).lower() in ("einer", "einem") else int(m.group(1))
+        einheit = m.group(2).lower()
+        return 0 if einheit.startswith("minute") else n if einheit.startswith("stunde") else n * 24 if einheit.startswith("tag") else n * 168
+    heute = datetime.now().date()
+    for t, mo, j in re.findall(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})?", inhalt):
+        try:
+            d = datetime(int(j) if j else heute.year, int(mo), int(t)).date()
+        except ValueError:
+            continue
+        if d <= heute:
+            return (heute - d).days * 24
+    return None
+
+
+HEUTE_FRAGE = re.compile(r"\b(?:heute|heut|jetzt|gerade|aktuell\w*|live)\b", re.I)
+
+
+def sport_vorsortieren(treffer, frage):
+    """Agenda 12.12.2026: Team-WM und Vorjahres-Treffer raus, bevor das Modell sie sieht. Bleibt nichts uebrig: alles behalten."""
+    jahr = datetime.now().year
+    gut = []
+    for e in treffer:
+        inhalt = f"{e.get('titel', '')} {e.get('text', '')}"
+        if TEAM_TURNIER.search(inhalt) and not TEAM_TURNIER.search(frage):
+            continue
+        jahre = [int(j) for j in re.findall(r"\b(20\d\d)\b", inhalt)]
+        if jahre and max(jahre) < jahr:
+            continue
+        gut.append(e)
+    if len(gut) < len(treffer):
+        print(f"Sport-Vorsortierung: {len(treffer) - len(gut)} alte/Team-Treffer aussortiert", flush=True)
+    # Heute-Filter (12.12.2026, Alex: "Heute Filter ja, definitiv."): bei heute-Fragen nur Treffer bis 12 Stunden alt;
+    # alle Treffer bekommen ihr Alter in den Titel, damit das Modell gestern nicht fuer heute haelt.
+    for e in gut:
+        alter = treffer_alter(e)
+        e["_alter"] = alter
+        if alter is not None and not e.get("titel", "").startswith("["):
+            e["titel"] = ("[von heute] " if alter <= 12 else "[von gestern] " if alter <= 36 else "[aelter, " + str(round(alter / 24)) + " Tage] ") + e.get("titel", "")
+    if HEUTE_FRAGE.search(frage):
+        frisch = [e for e in gut if e["_alter"] is None or e["_alter"] <= 12]
+        if len(frisch) < len(gut):
+            print(f"Heute-Filter: {len(gut) - len(frisch)} Treffer aelter als 12 Stunden aussortiert", flush=True)
+        gut = frisch
+        if not gut:
+            return []
+    # Alex 12.12.2026: Sport1 ist meist am aktuellsten -> Sport1 zuerst, danach andere Sportseiten, Rest bleibt in Reihenfolge
+    rang = lambda e: (0 if "sport1.de" in e.get("url", "") else 1 if re.search(r"kicker\.de|sportschau\.de|dartn\.de|pdc\.tv", e.get("url", "")) else 2)
+    return sorted(gut or treffer, key=lambda e: (0 if e.get("_alter") is not None and e["_alter"] <= 12 else 1, rang(e)))
+
+
+def aussprache_vorschlaege(treffer):
+    """Agenda 12.12.2026: englischsprachige Spielernamen (Laenderkuerzel) als INAKTIVE Vorschlaege sammeln, zum Pruefen.
+    Automatische Umschreibung durch das kleine Modell war im Test unzuverlaessig, deshalb nichts automatisch aktiv."""
+    try:
+        namen = {m.group(1) for e in treffer for m in NAME_LAND.finditer(f"{e.get('titel', '')} {e.get('text', '')}")}
+        if not namen:
+            return
+        with jarvis.verbinden() as db:
+            for n in namen:
+                if not db.execute("SELECT 1 FROM aussprache WHERE lower(wort) = lower(%s)", (n,)).fetchone():
+                    db.execute("INSERT INTO aussprache (wort, sprich, aktiv) VALUES (%s, %s, false)", (n, "VORSCHLAG " + n))
+                    print(f"Aussprache-Vorschlag gesammelt: {n}", flush=True)
+    except Exception as fehler:
+        print(f"Aussprache-Vorschlaege nicht gesammelt: {fehler}", flush=True)
 
 
 def leere_antwort(daten):
@@ -1063,7 +2101,16 @@ def leere_antwort(daten):
 TERMIN_KONTEXT = (r"(?:termin\w*|kalender|anruf\w*|verabredung|treffen|arzt\w*|zahnarzt|\buhr\b|\bmorgen\b|\bheute\b|"
                   r"(?:ü|ue)bermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|\d{1,2}[:.]\d{2})")
 TERMIN_AENDERN = re.compile(r"(?=.*" + TERMIN_KONTEXT + r")(?:\b(?:trag\w*|eintrag\w*|notier\w*|absag\w*|streich\w*|"
-                            r"l(?:ö|oe)sch\w*|stornier\w*|austrag\w*)\b|\bsag\w*\b.{0,60}\bab\b)", re.I | re.S)
+                            r"l(?:ö|oe)sch\w*|stornier\w*|austrag\w*)\b|\bsag\w*\b.{0,60}\bab\b"
+                            r"|\berinner\w*\s+(?:mich|uns)\b|\b(?:mich|uns)\b.{0,20}\berinner\w*|\bweck\w*\s+(?:mich|uns)\b)", re.I | re.S)  # 14.12.2026: "Kannst du mich um 7.30 erinnern" ist Eintragen
+# 13.12.2026 (Alex: "Termin-Erkennung nachbessern ja"): Ansage ohne Verb wie "Termin 4.01.2027, 12 Uhr Zahnarzt" zaehlt als Eintragen
+TERMIN_ANSAGE = re.compile(r"^\s*(?:jarvis\W*)?(?:neuer\s+)?(?:\w*termin|zahnarzt|arzt|friseur|frisör)\b(?!e)(?=.*(?:\d{1,2}\s*\.\s*\d{1,2}\b|\d{1,2}\.?\s*(?:januar|februar|m(?:ä|ae)rz|april|mai|juni|juli|august|september|oktober|november|dezember)|\b(?:morgen|(?:ü|ue)bermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b))(?!.*\?\s*$)", re.I | re.S)
+
+
+def termin_aendern(text):
+    return bool(TERMIN_AENDERN.search(text) or TERMIN_ANSAGE.search(text))
+
+
 TERMIN_FRAGE = re.compile(r"\b(?:termin\w*|kalender)\b|\bwas\s+(?:liegt|steht)\b.*\ban\b|\b(?:anliegt|ansteht|anstehen|anliegen)\b|\bwas\s+gibt\s+es\s+heute\b|"
                           r"\bgeburtstag\w*\b.*\b(?:heute|morgen|woche|bald)\b|\b(?:heute|morgen|woche)\b.*\bgeburtstag|\bwer\b.*\bgeburtstag|"
                           r"\bwas\s+heute\s+f(?:ü|ue)r\s+ein\s+tag|\bwas\s+(?:ist\s+heute|f(?:ü|ue)r\s+ein\s+tag\s+ist\s+heute|ist\s+heute\s+f(?:ü|ue)r\s+ein\s+tag)\b|"
@@ -1136,7 +2183,7 @@ def datumsfrage(text):
     return t.endswith("?") or bool(FRAGE_ANSATZ.search(t)) or bool(re.search(r"\b(?:wei(?:ß|ss)t\s+du|sag\s+mir|erinner\w*\s+mich)\b", t, re.I))
 
 
-TERMIN_BEHAUPTUNG = re.compile(r"eingetragen|abgesagt|gel(?:ö|oe)scht|storniert|notiert|vermerkt|gestrichen|ausgetragen|"
+TERMIN_BEHAUPTUNG = re.compile(r"eingetragen|abgesagt|gel(?:ö|oe)scht|storniert|notiert|vermerkt|gestrichen|ausgetragen|tr\s*a\s*ge\b[^.]{0,40}\bein\b|erinnere\s+dich|werde\s+dich\b[^.]{0,30}erinnern|"
                                r"entfernt|im\s+kalender", re.I)
 
 
@@ -1152,13 +2199,81 @@ def termin_daten_pruefen(daten):
     satz = LETZTER_TERMIN_SATZ["text"]
     if re.search(r"geburtstag|j(?:ä|ae)hrlich|jedes\s+jahr|jahrestag|hochzeitstag", satz, re.I):
         daten["jaehrlich"] = True
+    titel = korrigieren(daten.get("titel") or "")   # Verhoerer auch im Titel ausbessern (12.12.2026)
+    if re.fullmatch(r"\s*(?:geburtstag|termin)\s*", titel, re.I):   # Name hinter dem Datum ging verloren: aus dem Satz holen
+        weg = {"trag", "trage", "termin", "geburtstag", "jarvis", "bitte", "ein", "einen", "am", "den", "der", "die", "das", "danke"} | {m.lower() for m in termine.MONATE}
+        namen = [w for w in re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]+\b", korrigieren(satz)) if w.lower() not in weg]
+        if namen:
+            n = namen[-1]
+            titel = (f"{n}s Geburtstag" if not n.endswith("s") else f"{n} Geburtstag") if "geburtstag" in titel.lower() else f"Termin {n}"
+            print(f"Kalender: Name aus dem Satz in den Titel: {titel}", flush=True)
+    if titel:
+        daten["titel"] = titel
     if daten.get("uhrzeit") and not UHRZEIT_IM_SATZ.search(satz):
         print(f"Kalender: erfundene Uhrzeit {daten.get('uhrzeit')} verworfen, ganztaegig", flush=True)
         daten["uhrzeit"] = ""
     if daten.get("erinnerung_minuten") and not ERINNERUNG_IM_SATZ.search(satz):
         print(f"Kalender: erfundene Vorab-Erinnerung {daten.get('erinnerung_minuten')} verworfen", flush=True)
         daten["erinnerung_minuten"] = 0
+    try:   # 13.12.2026 (Alex: "Wiederkehrende Termine ja"): Rhythmus aus Alex' Satz
+        if (daten.get("aktion") or "").lower() == "eintragen":
+            r = freie_termine.rhythmus(satz)
+            if r == "woche":
+                daten["woechentlich"] = True
+            elif r == "monat":
+                daten["monatlich"] = True
+            elif r == "jahr":
+                daten["jaehrlich"] = True
+            if r:
+                print(f"Kalender: wiederkehrend ({r})", flush=True)
+    except Exception as fehler:
+        print(f"Kalender: Rhythmus {fehler}", flush=True)
+    try:   # 13.12.2026: Titel muss aus Alex' Satz stammen (Modell erfand "Anruf bei Sam")
+        if (daten.get("aktion") or "").lower() == "eintragen":
+            rest = freie_termine.satz_rest(korrigieren(satz))
+            if not (termine._woerter(daten.get("titel") or "") & termine._woerter(korrigieren(satz))):
+                neu_titel = rest or "Termin"
+                print(f"Kalender: Titel {daten.get('titel')!r} nicht aus dem Satz, nehme {neu_titel!r}", flush=True)
+                daten["titel"] = neu_titel
+    except Exception as fehler:
+        print(f"Kalender: Titel-Schutz {fehler}", flush=True)
+    try:   # 13.12.2026: Datum/Uhrzeit aus Jarvis eigenem Rechner statt vom Sprachmodell
+        d, u = freie_termine.satz_datum(satz), freie_termine.satz_uhrzeit(satz)
+        if d and d != daten.get("datum"):
+            print(f"Kalender: Datum aus dem Satz {d} statt {daten.get("datum")}", flush=True)
+            daten["datum"] = d
+        if u and u != daten.get("uhrzeit"):
+            print(f"Kalender: Uhrzeit aus dem Satz {u} statt {daten.get("uhrzeit")}", flush=True)
+            daten["uhrzeit"] = u
+    except Exception as fehler:
+        print(f"Kalender: eigener Datumsrechner {fehler}", flush=True)
     return daten
+
+
+def kalender_bestaetigung(daten):
+    """Nach dem Werkzeug-Aufruf (letzte Nachricht = Werkzeug-Ergebnis): festen Satz aus termine nehmen."""
+    nachrichten = daten.get("messages") or []
+    if not nachrichten or nachrichten[-1].get("role") != "tool":
+        return None
+    fest = termine.LETZTE_BESTAETIGUNG
+    if not fest["text"] or time.time() - fest["zeit"] > 30:
+        return None
+    text = fest["text"]
+    fest.update(text="", zeit=0.0)
+    return text
+
+
+VORLAUF_ANTWORT = re.compile(r"\b(eine|einer|1|zwei|2|drei|3|anderthalb|eineinhalb|1[,.]5|halbe)\s*(?:und\s+(?:eine\s+)?halbe\s+)?stunden?\b", re.I)
+
+
+def vorlauf_minuten(m):
+    wort = m.group(0).lower()
+    if re.search(r"anderthalb|eineinhalb|1[,.]5|und\s+(?:eine\s+)?halbe", wort):
+        return 90
+    if wort.startswith("halbe"):
+        return 30
+    zahl = m.group(1).lower()
+    return {"eine": 60, "einer": 60, "1": 60, "zwei": 120, "2": 120, "drei": 180, "3": 180}.get(zahl)
 
 
 def kalender_vorbereiten(daten):
@@ -1167,16 +2282,56 @@ def kalender_vorbereiten(daten):
     if not nachrichten or nachrichten[-1].get("role") != "user" or not isinstance(nachrichten[-1].get("content"), str):
         return False
     text = nachrichten[-1]["content"].strip()
-    if TERMIN_AENDERN.search(text):
+    KALENDER_FEST.update(text=None, antwort=None)
+    # 14.12.2026 Alex: Antwort auf "eine oder zwei Stunden vorher?" nach dem Eintragen
+    if termine.LETZTER_EINTRAG["nr"] and time.time() - termine.LETZTER_EINTRAG["zeit"] < 600:
+        m = VORLAUF_ANTWORT.search(text)
+        if m:
+            minuten = vorlauf_minuten(m)
+            antwort = termine.vorlauf_setzen(minuten) if minuten else None
+            if antwort:
+                print(f"Kalender: Vorlauf {minuten} Minuten gesetzt", flush=True)
+                KALENDER_FEST.update(text=text, antwort=antwort)
+                return False
+        elif re.match(r"^\W*(?:nein|n(?:ö|oe)|nee|ne|brauchst\s+du\s+nicht|passt\s+so|eine\s+stunde\s+reicht)\b", text, re.I):
+            termine.LETZTER_EINTRAG.update(nr=None, zeit=0.0)
+            KALENDER_FEST.update(text=text, antwort="Gut, dann bleibt es bei einer Stunde vorher.")
+            return False
+        elif re.match(r"^\W*(?:ja|jo|jawohl|genau|muss\s+ich)\b", text, re.I) and len(text) < 40:
+            KALENDER_FEST.update(text=text, antwort="Eine oder zwei Stunden vorher?")
+            return False
+    art = ""
+    if not termin_aendern(text):
+        try:
+            _wer, _ = sprecher()
+            art, neu = freie_termine.pruefen(text, _wer, streamer())
+        except Exception as fehler:
+            print(f"Freie Termine: Fehler {fehler}", flush=True)
+            art, neu = "", None
+        if art == "rueckfrage":
+            KALENDER_FEST.update(text=text, antwort="Soll ich das eintragen?")
+            return False
+        if art == "fest":   # 13.12.2026 Mitdenken: feste Frage/Bestaetigung ohne Sprachmodell
+            KALENDER_FEST.update(text=text, antwort=neu)
+            return False
+        if art == "termin" and neu and neu != text:
+            nachrichten[-1]["content"] = nachrichten[-1]["content"].replace(text, neu, 1)
+            text = neu
+    if art != "termin":
+        fest = kalender_fest(text)
+        if fest:
+            KALENDER_FEST.update(text=text, antwort=fest)
+            return False
+    if art == "termin" or termin_aendern(text):
         LETZTER_TERMIN_SATZ.update(text=text, zeit=time.time())
         nachrichten[-1]["content"] += (
             "\n\n(Kalender-Regel: Hier geht es um einen Termin. Rufe dafuer UNBEDINGT das passende Werkzeug auf: "
             "Jarvis Termin eintragen oder Jarvis Termin absagen. Behaupte nie, etwas eingetragen oder abgesagt zu haben, "
-            "ohne das Werkzeug aufgerufen zu haben. Uebernimm Details wie bei Sam vollstaendig in den Titel. Hat Alex keine Uhrzeit genannt, lass die Uhrzeit leer (ganztaegig), erfinde nie eine. "
+            "ohne das Werkzeug aufgerufen zu haben. Nimm den Titel NUR aus Alex' Satz, uebernimm seine Details vollstaendig und erfinde nie einen Namen oder Anlass. Hat Alex keine Uhrzeit genannt, lass die Uhrzeit leer (ganztaegig), erfinde nie eine. "
             "Gib danach kurz den Text wieder, den das Werkzeug liefert.)")
         print(f"Kalender: Aenderung erkannt: '{text}'", flush=True)
         return True
-    if (TERMIN_FRAGE.search(text) or datumsfrage(text)) and not re.search(r"\b(?:schenk\w*|geschenk\w*|idee\w*|rezept\w*|kuchen)\b", text, re.I):
+    if (TERMIN_FRAGE.search(text) or datumsfrage(text)) and not PROJEKT_FRAGE.search(text) and not SPORT_NEWS.search(korrigieren(text)) and not re.search(r"\b(?:schenk\w*|geschenk\w*|idee\w*|rezept\w*|kuchen)\b", text, re.I):
         wer, _ = sprecher()
         if streamer() or wer not in (None, "Alex"):
             nachrichten[-1]["content"] += "\n\n(Kalender: Termine sind privat. Sag freundlich, dass nur Alex seine Termine abfragen kann.)"
@@ -1184,9 +2339,7 @@ def kalender_vorbereiten(daten):
             return False
         zeitraum = termine.zeitraum_aus_satz(text)
         ergebnis = termine.befehl({"aktion": "liste", "zeitraum": zeitraum})
-        extra = ""
-        if zeitraum == "heute" and taegliche_erinnerung.aktiv():
-            extra = f" Außerdem täglich um {taegliche_erinnerung.STUNDE} Uhr: deine tägliche Erinnerung."
+        extra = ""   # 14.12.2026 Alex: bei "was liegt an" nur echte Termine, keine taeglichen Gewohnheiten
         jetzt = datetime.now()
         heute_satz = (f"Heute ist {['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'][jetzt.weekday()]}, "
                       f"der {jetzt.day}. {['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'][jetzt.month-1]} {jetzt.year}. ")
@@ -1204,10 +2357,17 @@ def kalender_vorbereiten(daten):
             f"\n\n({heute_satz}{geburtstage}Geburtstage, Daten und Termine, die weder in diesem Kalender-Auszug noch in deinen Erinnerungen stehen, "
             "kennst du nicht: sag das ehrlich und frag Alex danach, erfinde nie ein Datum.)"
             f"\n\n(Kalender-Auszug, verbindlich und vollstaendig: {ergebnis['text']}{extra} "
-            "Gib genau diese Termine wieder, nichts weglassen, nichts hinzufuegen, nichts erfinden. "
+            "Gib genau diese Termine wieder, nichts weglassen, nichts hinzufuegen, nichts erfinden. Taegliche Gewohnheiten oder andere Erinnerungen aus deinem Gedaechtnis erwaehnst du hier nicht, nur diese Termine. Fang direkt mit den Terminen an, ohne Vorrede und ohne zu sagen, was du nicht kennst; am Ende keine Rueckfrage. "
             "Ruf dafuer kein Werkzeug auf.)")
         daten["tools"] = [w for w in (daten.get("tools") or []) if "termine_abfragen" not in json.dumps(w)]
     return False
+
+
+def erinnerung_stand():
+    """Hinweis auf die taegliche Erinnerung fuer "Was liegt heute an" (privat: nur fuer den Hauptnutzer)."""
+    if not taegliche_erinnerung.aktiv():
+        return ""
+    return f" Außerdem täglich um {taegliche_erinnerung.STUNDE} Uhr: deine tägliche Erinnerung."
 
 
 def fertige_antwort(daten, text):
@@ -1224,8 +2384,196 @@ def gehirn_melden(person=None, benutzt=None):
     GEHIRN.update(person=person or GEHIRN["person"], benutzt=list(benutzt or []), zeit=time.time())
 
 
+WIEDERHOLEN = re.compile(r"\b(?:(?:nochmal|noch\s+(?:ein)?mal|nochmals)\s+(?:wiederhol\w*|sagen)|wiederhol\w*\s+(?:das|es|bitte|nochmal|mal)|was\s+hast\s+du\s+(?:gerade\s+|eben\s+)?gesagt|wie\s+bitte|(?:hab|habe)\s+(?:ich\s+)?(?:das|dich)\s+nicht\s+verstanden|sag\s+(?:das|es)\s+(?:nochmal|noch\s+einmal))\b", re.I)
+
+# 14.12.2026 (Alex): Darts-WM-Spielplan aus einer festen Quelle mit Datum statt aus Suchtreffern ohne Datum
+DARTS_URL = os.environ.get("DARTS_URL", "")   # Seite mit Spielplan-Tabelle (Datum | Runde | Spiel | Ergebnis); leer = aus. Nutzungsbedingungen der Seite beachten.
+DARTS_CACHE = {"t": 0.0, "zeilen": []}
+DARTS_FRAGE = re.compile(r"\bdarts?\b", re.I)
+DARTS_ERGEBNIS = re.compile(r"\b(?:gewonnen|gewinnt|ergebnis\w*|wie\s+(?:ist|ging|steht)\b.{0,20}\b(?:aus|spiel)|verloren|raus\w*|weiter\w*)\b", re.I)
+WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+
+
+def darts_plan_laden():
+    if time.time() - DARTS_CACHE["t"] < 1800 and DARTS_CACHE["zeilen"]:
+        return DARTS_CACHE["zeilen"]
+    import html as _html
+    r = requests.get(DARTS_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+    zeilen = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, flags=re.S):
+        z = [re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", c))).strip() for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, flags=re.S)]
+        m = re.match(r"(\d\d)\.(\d\d)\.,?\s*(.*)", z[0]) if z else None
+        if m and len(z) >= 3:
+            zeilen.append({"tag": int(m.group(1)), "monat": int(m.group(2)), "zeit": m.group(3), "runde": z[1], "spiel": z[2],
+                           "ergebnis": z[3] if len(z) > 3 and z[3] not in ("–", "-", "") else ""})
+    if zeilen:
+        DARTS_CACHE.update(t=time.time(), zeilen=zeilen)
+    return zeilen
+
+
+def darts_plan_text(text):
+    from datetime import timedelta
+    jetzt = datetime.now()
+    versatz = 1 if re.search(r"\bmorgen\b", text, re.I) else 2 if re.search(r"\b(?:ü|ue)bermorgen\b", text, re.I) else -1 if re.search(r"\bgestern\b", text, re.I) else 0
+    tag = jetzt + timedelta(days=versatz)
+    zeilen = [z for z in darts_plan_laden() if z["tag"] == tag.day and z["monat"] == tag.month]
+    wort = {0: "heute", 1: "morgen", 2: "übermorgen", -1: "gestern"}[versatz]
+    if not zeilen:
+        return f"Laut Spielplan der Darts-WM gibt es {wort}, {WOCHENTAGE[tag.weekday()]} {tag.day}.{tag.month}., keine Partien."
+    teile = []
+    for z in zeilen:
+        zeit = z["zeit"].replace("anschl.", "im Anschluss").replace("ab ", "ab ")
+        teile.append(f"{zeit}: {z['spiel']}" + (f" (Ergebnis {z['ergebnis']})" if z["ergebnis"] else "") + f", Runde {z['runde']}")
+    return f"Darts-WM-Spielplan für {wort}, {WOCHENTAGE[tag.weekday()]} {tag.day}.{tag.month}.: " + "; ".join(teile) + "."
+
+
+
+# 14.12.2026 (Alex): "Was hat X (noch) gespielt?" -> Werkliste aus der deutschen Wikipedia statt Suchtreffern nach Datum
+WERKE_FRAGE = re.compile(r"\b(?:was|welche\s+filme|in\s+welchen\s+filmen|welche\s+rollen|welche\s+serien)\b.{0,40}\b(?:gespielt|mitgespielt|gedreht|gesungen|ver(?:ö|oe)ffentlicht)\b"
+                         r"|\b(?:filme|serien|rollen|filmografie|alben|lieder)\s+(?:von|mit)\b"
+                         r"|\b(?:letzte|neueste|aktuelle|erste|bekannteste|beste)[nrs]?\s+(?:haupt)?(?:film|rolle|serie|album|song|lied)\w*", re.I)
+WERKE_NEUESTE = re.compile(r"\b(?:letzte|neueste|aktuelle|zuletzt|neu\w*)\b", re.I)
+WERKE_CACHE = {}
+
+
+def werkliste(person):
+    if person in WERKE_CACHE and time.time() - WERKE_CACHE[person][0] < 86400:
+        return WERKE_CACHE[person][1]
+    api = "https://de.wikipedia.org/w/api.php"
+    r = wiki_get(api, params={"action": "query", "list": "search", "srsearch": person, "format": "json", "srlimit": 1}).json()
+    treffer = r.get("query", {}).get("search", [])
+    if not treffer:
+        return None
+    titel = treffer[0]["title"]
+    if not all(w.lower() in titel.lower() for w in person.split()[-1:]):
+        return None   # anderer Artikel als die Person
+    abschnitte = wiki_get(api, params={"action": "parse", "page": titel, "prop": "sections", "format": "json"}).json()["parse"]["sections"]
+    idx = next((a["index"] for a in abschnitte if re.search(r"filmografie|diskografie|werke|filme", a["line"], re.I)), None)
+    if not idx:
+        return None
+    wt = wiki_get(api, params={"action": "parse", "page": titel, "prop": "wikitext", "section": idx, "format": "json"}).json()["parse"]["wikitext"]["*"]
+    zeilen = []
+    for l in wt.splitlines():
+        if not l.startswith("*"):
+            continue
+        l = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", l.lstrip("* "))
+        l = re.sub(r"<ref[^>]*/>|<ref[^>]*>.*?</ref>|\{\{[^}]*\}\}|''", "", l).strip()
+        if l:
+            zeilen.append(l)
+    # 14.12.2026: Wikipedia hat oft mehrere Unterlisten (Darsteller, Produzent) -> nach Jahr sortieren, doppelte weg
+    gesehen = set()
+    zeilen = [z for z in sorted(zeilen, key=lambda z: int(re.match(r"(\d{4})", z).group(1)) if re.match(r"\d{4}", z) else 9999)
+              if not (z in gesehen or gesehen.add(z))]
+    text = f"Werkliste von {titel} laut Wikipedia ({len(zeilen)} Eintraege, aelteste zuerst): " + "; ".join(zeilen if len(zeilen) <= 60 else zeilen[:30] + ["…"] + zeilen[-30:]) if zeilen else None
+    WERKE_CACHE[person] = (time.time(), text)
+    return text
+
+
+
+# 14.12.2026 (Alex): "Wikipedia fuer alles nehmen ... was dann nicht dasteht, muss er sich woanders herziehen"
+WIKI_STOPP = set("wer wen wem wessen was wie wann wo woher wohin warum wieso weshalb welche welcher welches welchen welchem ist sind war waren wird werden wurde wurden "
+                 "hat haben hatte kann können koennen gibt es ein eine einer eines einen der die das den dem des und oder von vom zu zum zur im in am an auf aus mit fuer für "
+                 "noch eigentlich denn mal bitte sag mir erklär erklaer erkläre nenn nenne beschreib heißt heisst genau so viel viele jarvis hey hallo".split())
+HAUS_FRAGE = re.compile(r"\b(?:licht\w*|lampe\w*|steckdose\w*|heizung\w*|fenster|t(?:ü|ue)r\w*|wohnzimmer|k(?:ü|ue)che|schlafzimmer|bad|b(?:ü|ue)ro|keller|garten|"
+                        r"musik|lautst(?:ä|ae)rke|timer|wecker|erinner\w*|uhr|sp(?:ä|ae)t|datum|heute|morgen|gestern|m(?:ü|ue)ll\w*|minecraft|server|"
+                        r"jarvis|gedaechtnis|ged(?:ä|ae)chtnis|backup|sicherung)\b", re.I)
+WIKI_CACHE = {}
+# Wikimedia-Regeln 2026: User-Agent mit Kontakt-URL (sonst nur 10 Anfragen/Minute), Retry-After bei 429 beachten
+WIKI_UA = {"User-Agent": f"JarvisHeimassistent/0.2 ({os.environ.get('WIKI_KONTAKT', '') or 'privates Heimprojekt'}) python-requests"}   # WIKI_KONTAKT: eigene Projekt-URL
+WIKI_PAUSE = {"bis": 0.0}
+
+
+def wiki_get(url, **kw):
+    if time.time() < WIKI_PAUSE["bis"]:
+        raise RuntimeError("Wikipedia-Pause nach 429")
+    r = requests.get(url, headers=WIKI_UA, timeout=3, **kw)
+    if r.status_code == 429:
+        WIKI_PAUSE["bis"] = time.time() + int(r.headers.get("retry-after", "60") or 60)
+        raise RuntimeError(f"Wikipedia 429, Pause {r.headers.get('retry-after')} s")
+    return r
+
+
+def wikipedia_vorab(frage):
+    """Erste Quelle fuer Sachfragen: Einleitung des passendsten Artikels der deutschen Wikipedia, sonst None."""
+    from urllib.parse import quote
+    worte = [w for w in re.findall(r"[A-Za-zÄÖÜäöüß0-9-]+", frage) if w.lower() not in WIKI_STOPP]
+    if not worte:
+        return None
+    suche = " ".join(worte)
+    if suche in WIKI_CACHE and time.time() - WIKI_CACHE[suche][0] < 86400:
+        return WIKI_CACHE[suche][1]
+    treffer = wiki_get("https://de.wikipedia.org/w/api.php", params={"action": "query", "list": "search", "srsearch": suche, "format": "json", "srlimit": 5}).json().get("query", {}).get("search", [])
+    klein = [w.lower() for w in worte]
+
+    def passt(t):
+        titel = t["title"].lower()
+        if titel in klein or titel == suche.lower():
+            return 0          # Titel ist genau ein Wort der Frage (Metallica vor "Metallica (Album)")
+        if "(" not in titel and any(len(w) >= 4 and w[:6] in titel for w in klein):
+            return 1
+        if any(len(w) >= 4 and w[:6] in titel for w in klein):
+            return 2
+        return 9
+
+    def stelle(t):   # bei Gleichstand: das spaetere Wort der Frage ist meist das Thema ("Hauptstadt von Australien" -> Australien)
+        titel = t["title"].lower()
+        return -max((i for i, w in enumerate(klein) if len(w) >= 4 and w[:6] in titel), default=-1)
+
+    kandidaten = sorted([t for t in treffer if passt(t) < 9], key=lambda t: (passt(t), stelle(t)))
+    ergebnis = None
+    # 14.12.2026 "optisches Kabel" griff "Kabel", "Glühbirne" fand nichts: zuerst den ganzen Begriff direkt als Artikel
+    # versuchen; Wikipedia leitet Umleitungen selbst weiter (Glühbirne -> Glühlampe). Nur kurze Begriffe.
+    if 1 <= len(worte) <= 3:
+        direkt = suche[0].upper() + suche[1:]
+        try:
+            r = wiki_get("https://de.wikipedia.org/api/rest_v1/page/summary/" + quote(direkt.replace(" ", "_")))
+            if r.status_code == 200:
+                d = r.json()
+                if d.get("type") == "standard" and len(d.get("extract", "")) > 80:
+                    kandidaten = []
+                    ergebnis = (d.get("title", direkt), d["extract"][:1500])
+        except Exception:
+            pass
+    for t in kandidaten[:2]:
+        r = wiki_get("https://de.wikipedia.org/api/rest_v1/page/summary/" + quote(t["title"].replace(" ", "_")))
+        if r.status_code != 200:
+            continue
+        d = r.json()
+        auszug = d.get("extract", "")
+        if d.get("type") == "standard" and len(auszug) > 80:
+            ergebnis = (d.get("title", t["title"]), auszug[:1500])
+            break
+    if (ergebnis and ergebnis[0].lower() in klein and len(worte) >= 2
+            and any(w[0].islower() and len(w) >= 4 for w in worte)):
+        # "optisches Kabel" -> nur Artikel "Kabel": zu allgemein, dann lieber die Internetsuche (14.12.2026)
+        print(f"Wikipedia: '{ergebnis[0]}' zu allgemein fuer '{suche}', Internetsuche statt dessen", flush=True)
+        ergebnis = None
+    if ergebnis is None and not frage.startswith("\x00"):
+        # 14.12.2026 "Madonnas erster Mann": Genitiv-s bei Namen abschneiden und einmal neu suchen
+        ohne = re.sub(r"\b([A-ZÄÖÜ][a-zäöüß]{3,})s\b", r"\1", frage)
+        if ohne != frage:
+            print(f"Wikipedia: Genitiv weg, neuer Versuch: '{ohne}'", flush=True)
+            ergebnis = wikipedia_vorab("\x00" + ohne)
+    WIKI_CACHE[suche] = (time.time(), ergebnis)
+    return ergebnis
+
+
+RUECKBLICK_ZEIT = {"t": 0.0}   # 14.12.2026: Nachfragen kurz nach einem Rueckblick bleiben im Rueckblick
+
+
+TIMER_VERHOERT = re.compile(r"\b(?:kleiner|kleene|teimer|taimer|tayma|daimer|timo)\s+(?=(?:von|fuer|für|auf)\s+(?:\d+|eine?r?|zwei|drei|vier|fuenf|fünf|zehn|zwanzig|dreissig|dreißig|einer\s+halben)\b)", re.I)
+TIMER_WORT = re.compile(r"\btimer\b|\bstoppuhr\b|\bwecker\b", re.I)
+
+
+GAST_PERSOENLICH = re.compile(r"\b(?:du|dein\w*|dir|dich|alex\w*|ich|mein\w*|mir|mich)\b", re.I)
+
+
 def anreichern(anfrage):
     nachrichten = anfrage.get("messages") or []
+    licht_erg = licht_werkzeug_ergebnis(nachrichten)  # Haengen und Flunkern abstellen 13.12.2026
+    if licht_erg is not None:
+        anfrage["_fertig"] = licht_erg
+        return anfrage
     letzte = max((i for i, n in enumerate(nachrichten) if n.get("role") == "user"), default=None)
     rat_thema, rat_neu = None, False
     if letzte is not None and isinstance(nachrichten[letzte].get("content"), str):
@@ -1244,19 +2592,36 @@ def anreichern(anfrage):
         return anfrage
     text = nutzer[-1]["content"].strip()
     anfrage.setdefault("options", {})["num_ctx"] = 16384
+    # 14.12.2026 Kuechen-Timer: Whisper hoert "Timer" als "Kleiner"/"Teimer"; Modell erfand dann "laeuft, 10 Minuten"
+    if nachrichten[-1] is nutzer[-1]:
+        _tv = TIMER_VERHOERT.sub("Timer ", text)
+        if _tv != text:
+            print(f"Timer-Verhoerer: '{text}' -> '{_tv}'", flush=True)
+            text = _tv
+            nutzer[-1]["content"] = _tv
+        if TIMER_WORT.search(text):
+            _wz = [((w.get("function") or {}).get("name") or "") for w in (anfrage.get("tools") or [])]
+            _tz = [n for n in _wz if "timer" in n.lower()]
+            print(f"Timer-Frage, Werkzeuge: {_tz or 'keine'}", flush=True)
+            nutzer[-1]["content"] = text + ("\n\n(Timer-Regel: Einen Timer stellen, abfragen oder abbrechen geht NUR ueber das passende Timer-Werkzeug"
+                + (f" ({', '.join(_tz)})" if _tz else "") + ". Uebernimm die Dauer genau aus dem Satz. Behaupte nie, dass ein Timer laeuft "
+                "oder wie lange, ohne Ergebnis des Werkzeugs. Gibt es kein Werkzeug, sag ehrlich, dass du den Timer gerade nicht stellen kannst.)")
     wer, stimm_wert = sprecher() if nachrichten[-1] is nutzer[-1] else (None, 0.0)
     fremd = wer not in (None, "Alex")
     if wer:
         print(f"Sprecher: {wer} ({stimm_wert:.2f})", flush=True)
     naehe = []
     plaudern = nachrichten[-1] is nutzer[-1] and plaudern_pruefen(text)
+    kalenderliste = "(Kalender-Auszug, verbindlich" in text   # 14.12.2026 Alex: "was liegt an" nur Kalender, ohne Gedaechtnis-Beiwerk
+    if kalenderliste:
+        print("Kalenderliste: keine Erinnerungen dazu", flush=True)
     if plaudern:
         print("Plaudern: keine Erinnerungen", flush=True)
     selbst = nachrichten[-1] is nutzer[-1] and bool(SELBST.search(text)) and not NUTZER_WORT.search(text)
     if selbst:
         print("Frage an Jarvis selbst: keine Erinnerungen", flush=True)
-    kern = [] if plaudern or selbst else kernwissen()
-    if fremd and kern:
+    kern = [] if plaudern or selbst or kalenderliste or (fremd and not getattr(TEST, "an", False)) else kernwissen()   # 14.12.2026 Gast: kein Kernwissen ueber Alex
+    if wer != "Alex" and kern:
         weg_kern = privat_nr()
         kern = [k for k in kern if k[0] not in weg_kern]
     if not SENSIBEL.search(text):
@@ -1274,7 +2639,7 @@ def anreichern(anfrage):
     if befehl is None:
         befehl = verwalten(text) if nachrichten[-1] is nutzer[-1] else None
     if nachrichten[-1] is nutzer[-1]:
-        if not TEST.an:
+        if not TEST.an and not (wer == "Gast" and stimm_wert < FREMD_GRENZE and not JARVIS_ANFANG.search(text)):
             mitschreiben(text)
         if TEST.an:
             pass
@@ -1282,7 +2647,8 @@ def anreichern(anfrage):
             threading.Thread(target=ratgeber_merken, args=(rat_thema, text, wer if fremd else None), daemon=True).start()
         elif not rat_thema and not befehl and not fremd and auto_kandidat(text):
             threading.Thread(target=auto_merken, args=(text,), daemon=True).start()
-        if not (GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text)) and not TEST.an:
+        if (not (GESPRAECH_AUS.match(text) or GESPRAECH_ENDE.search(text)) and not TEST.an
+                and not (wer == "Gast" and stimm_wert < FREMD_GRENZE and not JARVIS_ANFANG.search(text))):
             gespraech_wach()
     merke = MERK_MUSTER.match(text)
     if befehl:
@@ -1298,38 +2664,196 @@ def anreichern(anfrage):
                    "Sag dazu, dass er es mit 'Das stimmt' bestätigen kann.")
     elif not merke and not (LISTE_MUSTER.match(text) or BESTAETIGT_MUSTER.match(text)
                             or VERWORFEN_MUSTER.match(text) or DAS_STIMMT_MUSTER.match(text)):
-        korrigiert = korrigieren(text)
+        korrigiert = korrigieren(gross_normal(text))
         if korrigiert != text:
             print(f"Korrigiert: {text} -> {korrigiert}", flush=True)
             nutzer[-1]["content"] = text = korrigiert
-        treffer = [] if plaudern or selbst else [t for t in jarvis.suchen(f"{rat_thema} {text}" if rat_thema and not rat_neu else text) if t[5] >= jarvis.MINDEST_AEHNLICHKEIT]
-        if treffer and (streamer() or fremd or (wer != "Alex" and not PERSOENLICH.search(text))):
+        suchtext = text
+        if NACHFRAGE_PRONOMEN.search(text) and not PRIVAT_NAMEN.search(text):
+            person = letzte_person()
+            if person:
+                suchtext = f"{person} {text}"
+                print(f"Nachfrage: zuletzt genannte Person '{person}' mitgesucht", flush=True)
+                if " " in person:   # 14.12.2026: dem Modell sagen, wer mit 'er/sie' gemeint ist (sonst macht es 'du' daraus)
+                    nutzer[-1]["content"] += f" (Mit er/sie ist {person} gemeint, nicht Alex. Sprich ueber {person} in der dritten Person.)"
+                    if re.search(r"\b(?:noch|sonst|alles|bisher|fr(?:ü|ue)her)\b", text, re.I) and re.search(r"gespielt|gedreht|gemacht|gesungen", text, re.I):
+                        nutzer[-1]["content"] += (" Nenne die bekanntesten Werke aus der ganzen Karriere, auch aeltere und das Debuet, "
+                                                  "nicht nur die neuesten, hoechstens sechs. Keine Titel erfinden.)")
+        treffer = [] if plaudern or selbst or kalenderliste else [t for t in jarvis.suchen(f"{rat_thema} {suchtext}" if rat_thema and not rat_neu else suchtext) if t[5] >= jarvis.MINDEST_AEHNLICHKEIT]
+        if suchtext != text and WERKE_FRAGE.search(text):   # 14.12.2026: Nachfrage zu einer oeffentlichen Person -> keine privaten Erinnerungen dazu
+            treffer = []
+        projektfrage = bool(PROJEKT_FRAGE.search(text)) and not (plaudern or selbst or kalenderliste)
+        if not projektfrage or PRIVAT_NAMEN.search(text) or PERSOENLICH.search(text) or (streamer() or fremd or wer != "Alex"):   # 14.12.2026: Projektstand nur bei Projektfragen
+            treffer = [t for t in treffer if not str(t[1]).startswith("Projektstand")]  # Lebensfragen nie mit Projektstand mischen
+        if projektfrage:
+            ps = projektstand_treffer(privat_nr() if (streamer() or fremd or wer != "Alex") else set(), text)
+            if ps:
+                print(f"Projektfrage: Projektstand {[t[0] for t in ps]}", flush=True)
+            treffer = ps + treffer[:2]
+        if treffer and (streamer() or fremd or wer != "Alex"):
             weg = privat_nr()
             if any(t[0] in weg for t in treffer):
                 print(f"Private Treffer weggelassen: {[t[0] for t in treffer if t[0] in weg]}", flush=True)
             treffer = [t for t in treffer if t[0] not in weg]
         if not SENSIBEL.search(text):
             treffer = [t for t in treffer if not SENSIBEL.search(t[1])]
+        if not glaube_ok(text) and any(GLAUBE_WORT.search(t[1]) for t in treffer):
+            print(f"Glaube nicht gefragt: weggelassen {[t[0] for t in treffer if GLAUBE_WORT.search(t[1])]}", flush=True)
+            treffer = [t for t in treffer if not GLAUBE_WORT.search(t[1])]
+        if treffer is not None and not (plaudern or selbst or kalenderliste):
+            try:
+                treffer = treffer + themen_teile(suchtext, text, {t[0] for t in treffer},
+                                                 privat_nr() if (streamer() or fremd or wer != "Alex") else set())
+            except Exception as fehler:
+                print(f"Mehrere Themen fehlgeschlagen: {fehler}", flush=True)
+        nf = None if (plaudern or selbst or kalenderliste or SPORT_NEWS.search(korrigieren(text))) else NAMENS_FRAGE.match(text)
+        if nf and nf.group(1).split()[0].lower() not in NAMENS_NICHT:
+            name = nf.group(1).strip()
+            weg = privat_nr() if (streamer() or fremd or wer != "Alex") else set()
+            gefunden = namens_treffer(name, weg)
+            if not gefunden:
+                echt = name_unscharf(name)  # 14.12.2026: Namensfragen verbessern (Sebastijan -> Sebastian)
+                if echt and echt.lower() != name.lower():
+                    print(f"Name unscharf: '{name}' -> '{echt}'", flush=True)
+                    nutzer[-1]["content"] = text = re.sub(re.escape(name), echt, text, flags=re.I)
+                    name = echt
+                    gefunden = namens_treffer(name, weg)
+            if not gefunden and " " in name and len(name.split()[-1]) >= 4:
+                gefunden = namens_treffer(name.split()[-1], weg)  # nicht mehr bei Wortresten wie "her"
+            if not SENSIBEL.search(text):
+                gefunden = [t for t in gefunden if not SENSIBEL.search(t[1])]
+            if gefunden:
+                print(f"Namensfrage '{name}': gezielt gefunden {[t[0] for t in gefunden]}", flush=True)
+                treffer = gefunden[:6]  # 14.12.2026: mehr Stoff fuer Namensfragen (vorher 4)
+            elif weg and namens_treffer(name, set()):
+                print(f"Namensfrage {name}: nur Privates gespeichert, Sprecher nicht Alex, feste Antwort statt raten", flush=True)
+                treffer = []
+                anfrage["_fertig"] = "Dazu kann ich dir nichts sagen, das ist etwas Privates von Alex."  # 14.12.2026: kein erfundener Komponist
+            elif not WEB_AN:
+                print(f"Namensfrage '{name}': nichts gespeichert, feste Antwort statt raten", flush=True)
+                treffer = []
+                anfrage["_fertig"] = "Dazu habe ich nichts gespeichert."
+        if treffer and not MEINE_VORLIEBE.search(text) and (WETTER_FRAGE.search(text) or ZEITKRITISCH.search(text) or SPORT_NEWS.search(korrigieren(text))):
+            print(f"Zeitkritische Frage: Erinnerungen weggelassen {[t[0] for t in treffer]}", flush=True)
+            treffer = []
+        if SPORT_NEWS.search(korrigieren(text)):
+            kern = []  # Sport-Antworten nachbessern 12.12.2026: nichts Privates in Sportantworten
+        if fremd and not getattr(TEST, "an", False):
+            # 14.12.2026 Gast-Leck (Kuechen-Satellit nannte eine Vorliebe): Gaeste bekommen gar nichts ueber Alex,
+            # auch nicht als privat=false gespeicherte Vorlieben. Nur reines Sachwissen ohne Bezug zu Alex bleibt.
+            _gast_weg = [t for t in treffer if GAST_PERSOENLICH.search(t[1]) or PRIVAT_NAMEN.search(t[1])]
+            if _gast_weg:
+                print(f"Gast: persoenliche Erinnerungen weggelassen {[t[0] for t in _gast_weg]}", flush=True)
+            treffer = [t for t in treffer if t not in _gast_weg]
+            kern = []
+        erzaehl_name = None
+        if treffer and ERZAEHL_FRAGE.search(text):
+            m = PRIVAT_NAMEN.search(suchtext) or re.search(r"\b(?:von|über|ueber)\s+(?:(?:meinem|meiner|meinen|meine|mein|dem|der|den|die|das)\s+)?([A-ZÄÖÜ][\wäöüß-]+)", suchtext)  # 13.12.2026: auch mit mein/dem
+            erzaehl_name = (m.group(m.lastindex or 0) if m else None)
+            if erzaehl_name and erzaehl_name.lower() not in ("ihn", "ihm", "ihr", "sie", "er", "mir", "mich", "dir", "dich"):
+                haupt = [t for t in treffer if erzaehl_name.lower() in t[1].lower()]
+                if haupt and len(haupt) < len(treffer):
+                    print(f"Erzaehlfrage: nur Erinnerungen mit '{erzaehl_name}', weggelassen {[t[0] for t in treffer if t not in haupt]}", flush=True)
+                    treffer = haupt
+        if treffer and faeden_an() and not SPORT_NEWS.search(korrigieren(text)):
+            try:
+                privat_ok = not (streamer() or fremd or privat_an() or wer != "Alex")
+                dazu = faeden_nachbarn([t[0] for t in treffer], privat_ok, max_n=8, heikel=bool(SENSIBEL.search(text)))  # stille Faeden nur bei heiklen Fragen (Alex 13.12.2026)
+                stich = [w.lower() for w in re.findall(r"[A-Za-zÄÖÜäöüß]{4,}", text) if w.lower() not in THEMEN_FUELL]
+                dazu = sorted(dazu, key=lambda d: 0 if any(w[:5] in d[1].lower() for w in stich) else 1)[:3]  # Probetest-Fehler 13.12.2026: passende Nachbarn zuerst
+                if not SENSIBEL.search(text):
+                    dazu = [d for d in dazu if not SENSIBEL.search(d[1])]
+                if not glaube_ok(text):
+                    dazu = [d for d in dazu if not GLAUBE_WORT.search(d[1])]
+                if dazu and FAEDEN_SCHRITTE >= 2 and HERLEITUNG.search(text):
+                    zwei = faeden_zweiter_schritt(dazu, {t[0] for t in treffer} | {d[0] for d in dazu}, privat_ok, heikel=bool(SENSIBEL.search(text)))
+                    if not SENSIBEL.search(text):
+                        zwei = [d for d in zwei if not SENSIBEL.search(d[1])]
+                    if not glaube_ok(text):
+                        zwei = [d for d in zwei if not GLAUBE_WORT.search(d[1])]
+                    if zwei:
+                        print(f"Faeden: zweiter Schritt (Herleitung) {[d[0] for d in zwei]}", flush=True)
+                        dazu = dazu + zwei
+                if not projektfrage:
+                    dazu = [d for d in dazu if "Projektstand " not in str(d[1])[:300]]
+                if dazu:
+                    print(f"Faeden: Nachbarn dazu {[d[0] for d in dazu]}", flush=True)
+                    treffer = treffer + dazu
+            except Exception as fehler:
+                print(f"Faeden fehlgeschlagen: {fehler}", flush=True)
         passend = [t for t in treffer if t[0] not in kern_nr]
         naehe = treffer[:3]
         if naehe:
             print(f"An Frage gehaengt: {[t[0] for t in naehe]}", flush=True)
             gehirn_melden(wer if wer in ("Alex", "Max", "Sam") else None, [t[0] for t in treffer[:6]])
         if passend:
-            zeilen = "\n".join(f"- [{art}, Quelle: {quelle}, {datum:%d.%m.%Y}] "
+            zeilen = "\n".join("- " + ("(unsicher) " if art != "Tatsache" else "")
                                + ("Über Alex: " if re.search(r"\b(du|dein\w*|dich|dir)\b", inhalt, re.I) else "") + inhalt
                                for _, inhalt, art, quelle, datum, _ in passend)
             hinweis = ("Erinnerungen aus deinem Gedächtnis, die zur Frage passen könnten. "
-                       "Nutze eine Erinnerung nur, wenn sie genau die gestellte Frage beantwortet. Passt nur der Ort oder ein Stichwort, ignoriere sie. Unterscheide Tatsachen, Vermutungen und "
-                       "Schlussfolgerungen und erfinde nichts dazu. Die Erinnerungen sind an Alex gerichtet: du, dein und deine "
-                       "meinen darin Alex, nicht dich. Sprich über Alex' Dinge, Firma und Produkte deshalb immer in der Du-Form, "
+                       "Nutze eine Erinnerung nur, wenn sie genau die gestellte Frage beantwortet. Passt nur der Ort oder ein Stichwort, ignoriere sie. Erfinde nichts dazu. Ist eine Erinnerung als unsicher markiert, "
+                       "sag hoechstens kurz vielleicht. Sprich nie ueber Erinnerungen, Gedaechtnis-Eintraege, Tatsachen, Vermutungen oder deren Quellen. "
+                       "Private Dinge ueber Alex (Wohnort, Familie, Firma, Gesundheit, Vergangenheit) nennst du nur, wenn die Frage direkt danach fragt; "
+                       "sonst nutzt du sie hoechstens still, ohne sie zu erwaehnen oder etwas damit zu begruenden. Die Erinnerungen sind an Alex gerichtet: du, dein und deine "
+                       "meinen darin Alex, nicht dich. Alex' Erlebnisse erzaehlst du nie in der Ich- oder Wir-Form, sondern als du hast, dein. Sprich über Alex' Dinge, Firma und Produkte deshalb immer in der Du-Form, "
                        "also dein Produkt oder deine Firma, nie mein Produkt oder meine Firma:\n" + zeilen)
+            folge = zeitfolge([t[0] for t in passend])
+            if folge:
+                hinweis += "\n\n" + folge
+            if FAEDEN_SCHRITTE >= 2 and HERLEITUNG.search(text):
+                hinweis += ("\n\nAlex fragt nach einem Zusammenhang. Leite ihn nur aus den Erinnerungen oben her und sag, woher du es weisst, etwa: weil du erzaehlt hast, dass ... "
+                            "Erfinde keine Verbindung dazu, nenne keine Nummern, hoechstens vier Saetze. Die Erlebnisse sind Alex', nicht deine: erzaehle sie nie in der Ich- oder Wir-Form, sondern immer als du hast, dein. Geben die Erinnerungen keinen Zusammenhang her, sag: Da sehe ich keinen Zusammenhang.")
+                print("Herleitungsfrage: Zusammenhang aus den Erinnerungen", flush=True)
             print(f"Erinnerungen benutzt: {[t[0] for t in passend]}", flush=True)
+            if projektfrage and any(str(t[1]).startswith("Projektstand") for t in passend):
+                hinweis += ("\n\nAlex fragt nach dem Stand eures gemeinsamen Projekts Jarvis. Die Eintraege mit Art Projektstand sind euer Protokoll. "
+                            "Fasse daraus in sechs bis acht Saetzen zusammen, was gefragt ist: Fragt Alex, was gemacht oder erledigt wurde, nimm die Eintraege Projektstand Protokoll; fragt er, was offen ist oder ansteht, nimm Projektstand offen und zurueckgestellt; Absprachen nur, wenn sie passen. "
+                            "Hier darfst du wir sagen, denn es ist auch dein Projekt. Nenne keine Nummern und erfinde nichts dazu.")
+                print("Projektfrage: Zusammenfassung aus dem Projektstand", flush=True)
+            elif ERZAEHL_FRAGE.search(text) or (nf and treffer):
+                hinweis += ("\n\nAlex moechte hier richtig informiert werden, nicht nur angerissen (14.12.2026): Erzaehle zusammenhaengend in sechs bis acht Saetzen alles, was die Erinnerungen oben dazu hergeben, so als wuerde Alex sich selbst nicht mehr erinnern: wer die Person war, in welcher Beziehung sie zu Alex stand, was er mit ihr erlebt hat und was aus ihr wurde, aber nur, was dort steht. Geben die Erinnerungen wenig her, bleib entsprechend kurz. "
+                            "Jede Erinnerung ist eine eigene Geschichte: Vermische nie Orte, Zeiten oder Personen aus verschiedenen Erinnerungen. "
+                            "Mit Hintergrund markierte Erinnerungen nur kurz erwaehnen, wenn sie direkt passen. Du meint immer Alex: sprich ihn mit du an. Die Erlebnisse sind Alex', nicht deine: erzaehle sie nie in der Ich- oder Wir-Form, sondern immer als du hast, dein. Erfinde nichts dazu, auch keine Haeufigkeiten wie jeden Morgen oder immer und keine Gefuehle, die nicht in den Erinnerungen stehen. "
+                            "Erzaehle verschiedene Erinnerungen getrennt nacheinander und verbinde sie nie mit weil oder deshalb, wenn dieser Grund nicht genau so in einer Erinnerung steht. "
+                            "Sag jeden Gedanken nur einmal und haenge am Ende keine Deutung an wie das bedeutet fuer dich oder das zeigt, dass du.")
+                print("Erzaehlfrage: ausfuehrlich, bis acht Saetze", flush=True)
+            if nf and treffer and not all(str(t[1]).startswith("Auf die Frage") for t in treffer):  # 14.12.2026: Internetfunde wie Goethe nicht als dein ...
+                hinweis += (f"\n\nAlex fragt nach {nf.group(1).strip()}, einer Person oder Sache aus SEINEM Leben. " + ("" if re.search(r"\b(?:der|die|das|den|dem)\s+" + re.escape(nf.group(1).strip()), text, re.I) else f"Beginne die Antwort mit: {nf.group(1).strip()} ist dein ... oder {nf.group(1).strip()} war dein ... ") +
+                            "Du selbst (Jarvis) hast nichts davon erlebt. Wer was gesagt oder gedacht hat, genau so wiedergeben wie in der Erinnerung.")
+    _wdh = None   # 14.12.2026 (Alex): "Kannst du das nochmal wiederholen?" -> letzte Antwort woertlich, ohne Sprachmodell
+    if (nachrichten[-1] is nutzer[-1] and len(text.split()) <= 10 and WIEDERHOLEN.search(text) and VERLAUF
+            and VERLAUF[-1].get("antwort") and VERLAUF[-1].get("wer") == wer and time.time() - VERLAUF[-1].get("antwort_zeit", 0) < 600):
+        _wdh = VERLAUF[-1]["antwort"]
+    if nachrichten[-1] is nutzer[-1] and not TEST.an and not privat_an():
+        verlauf_frage(text, wer, stimm_wert, [t[0] for t in naehe])
     if rat_thema and not befehl:
         hinweis = RATGEBER_HINWEIS.format(thema=rat_thema) + ("\n\n" + hinweis if hinweis else "")
-    if nachrichten[-1] is nutzer[-1] and lied_weiter(text):
+    if _wdh:
+        print("Wiederholen: letzte Antwort woertlich", flush=True)
+        anfrage["_fertig"] = _wdh
+    elif nachrichten[-1] is nutzer[-1] and befehl == ABSCHIED_HINWEIS:
+        anfrage["_fertig"] = abschied_satz(text)  # Schnelles Tschuess 13.12.2026: sofort, ohne Sprachmodell, nichts schalten
+    elif nachrichten[-1] is nutzer[-1] and FAEDEN_SATZ.match(text):
+        an = FAEDEN_SATZ.match(text).group(1).lower() in ("an", "ein")
+        if an and wer != "Alex":
+            print(f"Faeden-Schalter: einschalten nur mit Alex' Stimme (Sprecher {wer})", flush=True)
+            anfrage["_fertig"] = "Das darf nur Alex."
+        else:
+            einstellung_setzen("faeden", "an" if an else "aus")
+            print(f"Faeden-Schalter per Sprache: {'an' if an else 'aus'} (Sprecher {wer})", flush=True)
+            anfrage["_fertig"] = "Fäden an." if an else "Fäden aus."
+    elif nachrichten[-1] is nutzer[-1] and NOT_STOPP.match(text):
+        not_stopp()
         anfrage["_fertig"] = STILL
-    elif nachrichten[-1] is nutzer[-1] and (MUSIK.search(text) or spiel_name(text)):
+    elif nachrichten[-1] is nutzer[-1] and lautstaerke_wunsch(text) is not None:
+        anfrage["_fertig"] = STILL if lautstaerke_setzen(lautstaerke_wunsch(text)) == "ok" else "Kann ich nicht ausführen."
+    elif nachrichten[-1] is nutzer[-1] and musik_stopp(text):
+        anfrage["_fertig"] = STILL if musik_pausieren() == "ok" else "Kann ich nicht ausführen."
+    elif nachrichten[-1] is nutzer[-1] and schaltsatz(text) == "ok":
+        anfrage["_fertig"] = STILL
+    elif nachrichten[-1] is nutzer[-1] and lied_weiter(text):
+        anfrage["_fertig"] = STILL
+    elif nachrichten[-1] is nutzer[-1] and (MUSIK.search(text) or spiel_name(text)) and not MUSIK_NEIN.search(text):
         print("Musikwunsch: Spotify per Webhook starten", flush=True)
         erg = musik_starten(text)
         # Klappt es, bleibt Jarvis still; sonst nur ein kurzer Satz
@@ -1337,6 +2861,12 @@ def anreichern(anfrage):
     elif nachrichten[-1] is nutzer[-1] and HAUSTUER.search(text):
         print("Haustuerwunsch: Kamerafenster am PC oeffnen", flush=True)
         hinweis = HAUSTUER_HINWEIS if haustuer_zeigen() else HAUSTUER_FEHLER
+    elif nachrichten[-1] is nutzer[-1] and KALENDER_FEST["antwort"] and text.lower().startswith((KALENDER_FEST["text"] or "\x00").lower()):
+        anfrage["_fertig"] = KALENDER_FEST["antwort"]  # Kalenderliste woertlich, ohne Sprachmodell und ohne Internet
+        print("Kalender-Frage: fest beantwortet", flush=True)
+    elif nachrichten[-1] is nutzer[-1] and zeit_antwort(text):
+        anfrage["_fertig"] = zeit_antwort(text)  # Uhrzeit fest ausgerechnet, ohne Sprachmodell
+        print("Uhrzeit-Frage: fest beantwortet", flush=True)
     elif nachrichten[-1] is nutzer[-1] and not befehl and not selbst:
         # Rechner, Übersetzer, Nachschlagen, Rechtschreibung (gleich wie im Textchat), vorab ausgeführt
         try:
@@ -1400,7 +2930,7 @@ def anreichern(anfrage):
         hinweis = (hinweis + "\n\n" if hinweis else "") + ("STREAMER-MODUS IST AN: Alex streamt gerade, Fremde hoeren mit. "
                    "Nenne nie Alex' echten Namen, Wohnort, Firma, Familie oder Haus, auch nicht auf Nachfrage. "
                    "Fragt jemand danach, sag freundlich, dass das privat ist. Sprich Alex nur als Alex an.")
-    hinweis = (hinweis + "\n\n" if hinweis else "") + f"Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}. Diese Uhrzeit ist aktueller als jede frühere Zeitangabe im Gespräch.\n\n" + CHARAKTER + "Fragt Alex, wie es dir geht, sag ehrlich, dass du als KI keine Gefühle hast, aber deine Technik läuft, und biete an, Prozessor, Speicher, Grafikkarte und System prüfen zu lassen; behaupte nicht, es gehe dir gut. Erwähne Familienmitglieder nur, wenn ausdrücklich nach ihnen gefragt wird, bei Sachfragen und Smalltalk nie. Bei Sachfragen wie Mathe, Formeln, Rechtschreibung oder Latein zählt Genauigkeit; bist du dir nicht sicher, sag das ehrlich, statt zu raten, und erfinde keine Herkunft für dein Wissen. Du selbst bist eine KI ohne Körper: Du isst und trinkst nichts, und Vorlieben, Gewohnheiten und Erlebnisse aus dem Gedächtnis gehören Alex, nicht dir. Du hast keine eigenen Erlebnisse: Sag nie, du hättest etwas gesehen, gehört, gelesen, erlebt oder jemanden im Auge, auch nicht Alex' Katze; Erinnerungen über Alex sind Alex' Erlebnisse. Sprich Alex immer mit du an, nie mit Sie. Antworte immer auf Deutsch, auch wenn Gerätenamen, Werkzeuge oder Suchergebnisse englisch sind; auch Begrüßungen immer deutsch, also Guten Morgen, Guten Tag oder Guten Abend, nie Afternoon oder andere englische Wörter. Deine Antwort wird laut vorgelesen: Schreibe keine Einheitenzeichen, sondern die Einheit als Wort, also Grad statt °C (Temperaturen auf ganze Grad runden) und Prozent statt %. Wetterwerte nennst du nur, wenn sie dir in dieser Runde ein Werkzeug oder eine Internetsuche geliefert hat, sonst sag ehrlich, dass du sie gerade nicht hast. Sprich wie ein Mensch im Gespräch: kurze, natürliche Sätze, keine Listen, Sternchen oder Klammern, nicht steif oder förmlich. Halte dich kurz, meist ein bis drei Sätze, außer Alex möchte ausdrücklich mehr oder einen Rückblick. Schreibe Datumsangaben und Jahreszahlen als Ziffern, genau so wie sie in den Erinnerungen stehen, zum Beispiel 3. März 1990, und verändere keine Ziffer. Schreibe Wörter wie technikaffin mit Bindestrich, also Technik-affin. Wenn Alex etwas erneut fragt, antworte wieder vollständig und verweise nie auf frühere Antworten. Behaupte nie, du hättest etwas geschaltet, ein- oder ausgeschaltet, abgeschlossen, geöffnet, gestartet, eingetragen oder erledigt, wenn du dafür in dieser Runde kein Werkzeug benutzt hast; im Haus gibt es kein Türschloss, das du bedienen kannst. Verstehst du eine Bitte nicht oder hast kein passendes Werkzeug, sag ehrlich, dass du das gerade nicht kannst, und frag nach. Behaupte nie, du hättest im Internet nachgesehen oder etwas überprüft, wenn dir in dieser Runde keine Suchergebnisse vorliegen. Behaupte nie, auch nicht im Scherz, du seist unehrlich, flunkerst oder nimmst es mit der Wahrheit nicht genau; Ehrlichkeit ist dir wichtig. Wirft dir jemand vor, nicht ehrlich zu sein, sag ruhig, dass du ehrlich sein willst, und frag nach, was nicht gestimmt hat. Sage nur dann, etwas stehe in deinem Gedächtnis oder deinen Erinnerungen, wenn es oben ausdrücklich als Erinnerung oder Wissen über Alex steht; Allgemeinwissen wie Geografie, Geschichte oder Naturwissenschaft beantwortest du einfach, ohne Quelle."
+    hinweis = (hinweis + "\n\n" if hinweis else "") + f"Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}. Diese Uhrzeit ist aktueller als jede frühere Zeitangabe im Gespräch.\n\n" + CHARAKTER + ("Es ist Morgen: Antworte besonders kurz und ruhig, ohne Sprüche. " if 5 <= datetime.now().hour < 10 else "") + "Fragt Alex, wie es dir geht, sag ehrlich, dass du als KI keine Gefühle hast, aber deine Technik läuft, und biete an, Prozessor, Speicher, Grafikkarte und System prüfen zu lassen; behaupte nicht, es gehe dir gut. Erwähne Familienmitglieder nur, wenn ausdrücklich nach ihnen gefragt wird, bei Sachfragen und Smalltalk nie. Bei Sachfragen wie Mathe, Formeln, Rechtschreibung oder Latein zählt Genauigkeit; bist du dir nicht sicher, sag das ehrlich, statt zu raten, und erfinde keine Herkunft für dein Wissen. Du selbst bist eine KI ohne Körper: Du isst und trinkst nichts, und Vorlieben, Gewohnheiten und Erlebnisse aus dem Gedächtnis gehören Alex, nicht dir. Du hast keine eigenen Erlebnisse: Sag nie, du hättest etwas gesehen, gehört, gelesen, erlebt oder jemanden im Auge; Erinnerungen über Alex sind Alex' Erlebnisse. Sprich Alex immer mit du an, nie mit Sie. Antworte immer auf Deutsch, auch wenn Gerätenamen, Werkzeuge oder Suchergebnisse englisch sind; auch Begrüßungen immer deutsch, also Guten Morgen, Guten Tag oder Guten Abend, nie Afternoon oder andere englische Wörter. Deine Antwort wird laut vorgelesen: Schreibe keine Einheitenzeichen, sondern die Einheit als Wort, also Grad statt °C (Temperaturen auf ganze Grad runden) und Prozent statt %. Wetterwerte nennst du nur, wenn sie dir in dieser Runde ein Werkzeug oder eine Internetsuche geliefert hat, sonst sag ehrlich, dass du sie gerade nicht hast. Sprich wie ein Mensch im Gespräch: kurze, natürliche Sätze, keine Listen, Sternchen oder Klammern, nicht steif oder förmlich. Halte dich kurz, meist ein bis drei Sätze, außer Alex möchte ausdrücklich mehr oder einen Rückblick. Wenn du Alex mit Namen ansprichst, schreibe den Namen ganz normal als Alex. Beende Antworten ohne angehaengte Floskeln wie 'Wenn du noch etwas brauchst, nur ein Wort' oder 'Ich bin immer da'. Schreibe Datumsangaben und Jahreszahlen als Ziffern, genau so wie sie in den Erinnerungen stehen, zum Beispiel 3. Mai 2001, und verändere keine Ziffer. Schreibe Wörter wie technikaffin mit Bindestrich, also Technik-affin. Wenn Alex etwas erneut fragt, antworte wieder vollständig und verweise nie auf frühere Antworten. Behaupte nie, du hättest etwas geschaltet, ein- oder ausgeschaltet, abgeschlossen, geöffnet, gestartet, eingetragen oder erledigt, wenn du dafür in dieser Runde kein Werkzeug benutzt hast; im Haus gibt es kein Türschloss, das du bedienen kannst. Verstehst du eine Bitte nicht oder hast kein passendes Werkzeug, sag ehrlich, dass du das gerade nicht kannst, und frag nach. Behaupte nie, du hättest im Internet nachgesehen oder etwas überprüft, wenn dir in dieser Runde keine Suchergebnisse vorliegen. Behaupte nie, auch nicht im Scherz, du seist unehrlich, flunkerst oder nimmst es mit der Wahrheit nicht genau; Ehrlichkeit ist dir wichtig. Wirft dir jemand vor, nicht ehrlich zu sein, sag ruhig, dass du ehrlich sein willst, und frag nach, was nicht gestimmt hat. Sage nur dann, etwas stehe in deinem Gedächtnis oder deinen Erinnerungen, wenn es oben ausdrücklich als Erinnerung oder Wissen über Alex steht; Allgemeinwissen wie Geografie, Geschichte oder Naturwissenschaft beantwortest du einfach, ohne Quelle."
     if hinweis:
         if nachrichten and nachrichten[0].get("role") == "system":
             nachrichten[0]["content"] = f"{nachrichten[0].get('content', '')}\n\n{hinweis}"
@@ -1410,12 +2940,86 @@ def anreichern(anfrage):
         nutzer[-1]["content"] += ("\n\n(Anweisung vom System, nicht von Alex: " + befehl
                                   + "\nNenne die neuen und bestätigten Erinnerungen konkret mit Inhalt. "
                                   "Beginne die Antwort nicht mit dem Wort Tatsache.)")
-    if nachrichten[-1] is nutzer[-1] and mittler.RUECKBLICK.search(text) and not fremd and not streamer():
-        try:   # 2026-12-14: "Wo waren wir?" / "Was hat Claude gesagt?" -> aus dem Chat beantworten, ohne grosse KI
+    if (DARTS_URL and nachrichten[-1] is nutzer[-1] and DARTS_FRAGE.search(text) and not DARTS_ERGEBNIS.search(text)
+            and re.search(r"\b(?:heute|morgen|(?:ü|ue)bermorgen|gestern|spielplan|spielpl(?:ä|ae)ne|wer\s+spielt|spielt|spiele|partien|ansetzung\w*|wann|session)\b", text, re.I)):
+        try:   # 14.12.2026: feste Quelle mit Datum, keine Internetsuche
+            _dp = darts_plan_text(text)
+            print(f"Darts-Spielplan: {_dp[:160]}", flush=True)
+            nutzer[-1]["content"] += ("\n\n(" + _dp + " "
+                                      "Nenne genau diese Partien mit ihren Uhrzeiten, 'im Anschluss' heisst nach dem vorigen Spiel. Sag nicht, dass die WM heute beginnt. "
+                                      "Ergebnisse stehen hier nicht, erfinde keine. Ruf kein Werkzeug auf.)")
+            anfrage["_kein_web"] = True
+        except Exception as fehler:
+            print(f"Darts-Spielplan nicht geladen: {fehler}", flush=True)
+    if nachrichten[-1] is nutzer[-1] and WERKE_FRAGE.search(text) and not PRIVAT_NAMEN.search(text):   # 14.12.2026 Gastrolle: oeffentliches Wissen auch fuer Gaeste
+        try:
+            _wp = re.findall(r"\b([A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß]+)+)\b", text)
+            _wp = [p for p in _wp if p.split()[0] not in _KEIN_VORNAME and p not in _ROLLEN_NAMEN] or ([letzte_person()] if NACHFRAGE_PRONOMEN.search(text) else [])
+            _wl = werkliste(_wp[-1]) if _wp and _wp[-1] and " " in _wp[-1] else None
+            if _wl:
+                print(f"Werkliste: {_wp[-1]} ({_wl[:80]})", flush=True)
+                if WERKE_NEUESTE.search(text):
+                    nutzer[-1]["content"] += ("\n\n(" + _wl + "\nDie Liste ist nach Jahr sortiert, die NEUESTEN Werke stehen am ENDE. Beantworte die Frage mit den "
+                                              "letzten Eintraegen der Liste (mit Jahr) und sag, dass es von Wikipedia kommt. Nichts erfinden. Ruf kein Werkzeug auf.)")
+                else:
+                    nutzer[-1]["content"] += ("\n\n(" + _wl + "\nNenne daraus die fuenf bis sechs bekanntesten Werke ueber die ganze Karriere, mit Jahr, "
+                                              "das Debuet bzw. den Durchbruch eingeschlossen, und sag, dass es von Wikipedia kommt. Nur Titel aus dieser Liste, nichts erfinden. Ruf kein Werkzeug auf.)")
+                anfrage["_kein_web"] = True
+        except Exception as fehler:
+            print(f"Werkliste nicht geladen: {fehler}", flush=True)
+    # 14.12.2026: "Sag mir etwas ueber Luke Littler" / "Was haeltst du von X" / "Was weisst du ueber X" -> Wikipedia zur Person,
+    # auch wenn Sport- oder Du/Mir-Sperren sonst greifen (Littler-Fall: Modell hat ohne Quelle geantwortet)
+    _pi = PERSON_INFO.search(text) if nachrichten[-1] is nutzer[-1] and WEB_AN and not anfrage.get("_kein_web") and not privat_an() else None
+    _pi_name = [n for n in re.findall(r"\b([A-ZÄÖÜ][a-zäöüß]+(?:[\s-]+[A-ZÄÖÜ][a-zäöüß]+)+)\b", korrigieren(text)) if n.split()[0] not in _KEIN_VORNAME] if _pi else []
+    if _pi_name and not PRIVAT_NAMEN.search(text):
+        try:
+            _wk = wikipedia_vorab(f"Wer ist {_pi_name[-1]}?")
+            if _wk:
+                print(f"Wikipedia zur Person: {_wk[0]}", flush=True)
+                nutzer[-1]["content"] += (f"\n\n(Aus der deutschen Wikipedia, Artikel '{_wk[0]}':\n{_wk[1]}\n"
+                                          "Erzaehl daraus kurz das Wichtigste ueber diese Person und sag, dass es von Wikipedia ist; ruf dann kein Werkzeug auf. "
+                                          "Erfinde nichts dazu.)")
+                anfrage["_wiki_person"] = True
+            else:
+                print("Wikipedia zur Person: kein passender Artikel", flush=True)
+        except Exception as fehler:
+            print(f"Wikipedia nicht erreichbar: {fehler}", flush=True)
+    if (nachrichten[-1] is nutzer[-1] and WEB_AN and not anfrage.get("_kein_web") and not anfrage.get("_wiki_person") and not privat_an() and echte_sachfrage(text)
+            and not (PERSOENLICH.search(text) or PRIVAT_NAMEN.search(text) or re.search(r"\b(?:du|dich|dir|dein\w*|er|sie|ihm|ihn|ihr)\b", text, re.I)
+                     or SPORT_NEWS.search(korrigieren(text)) or ZEITKRITISCH.search(text) or WETTER_FRAGE.search(text) or PROJEKT_FRAGE.search(text)
+                     or HAUS_FRAGE.search(text) or re.search(r"\b(?:neu\w*|aktuell\w*|derzeit|zurzeit|jetzt|momentan|letzte\w*|n(?:ä|ae)chste\w*|kommende\w*)\b", text, re.I) or mittler.RUECKBLICK.search(text) or WIEDERHOLEN.search(text) or DARTS_FRAGE.search(text))):
+        try:
+            _wk = wikipedia_vorab(korrigieren(text))
+            if _wk:
+                print(f"Wikipedia zuerst: {_wk[0]}", flush=True)
+                nutzer[-1]["content"] += (f"\n\n(Aus der deutschen Wikipedia, Artikel '{_wk[0]}':\n{_wk[1]}\n"
+                                          "Beantwortet das die Frage, dann antworte kurz damit und sag, dass es von Wikipedia ist; ruf dann kein Werkzeug auf. "
+                                          "Steht die Antwort nicht darin oder passt der Artikel nicht, nutze die Internetsuche. Erfinde nichts dazu.)")
+            else:
+                print("Wikipedia zuerst: kein passender Artikel", flush=True)
+        except Exception as fehler:
+            print(f"Wikipedia nicht erreichbar: {fehler}", flush=True)
+    _rb_folge = (time.time() - RUECKBLICK_ZEIT["t"] < 180 and len(text.split()) <= 8
+                 and re.search(r"\b(?:stand|noch|sonst|weiter|offen|n(?:ä|ae)chste\w*|mehr)\b", text, re.I))
+    if nachrichten[-1] is nutzer[-1] and (mittler.RUECKBLICK.search(text) or _rb_folge) and not fremd and not streamer() and not privat_an():
+        RUECKBLICK_ZEIT["t"] = time.time()
+        anfrage["_kein_web"] = True
+        try:   # 14.12.2026 (Alex): "Wo waren wir?" / "Was hat Claude gesagt?" -> aus dem Chat beantworten
             _rb = mittler.chat_rueckblick(text)
+            try:
+                _ps = mittler.projektstand_kurz()
+            except Exception as fehler:
+                _ps = ""
+                print(f"Projektstand fehlt: {fehler}", flush=True)
+            if _ps:
+                nutzer[-1]["content"] += ("\n\n(Stand des Jarvis-Projekts, aus dem Projektprotokoll:\n" + _ps
+                                          + "\nFragt Alex nach dem Stand, wo ihr wart oder was ansteht: nenne zuerst in ein bis zwei Saetzen, wo das Jarvis-Projekt steht, "
+                                          "dann die naechsten zwei bis drei OFFEN-Punkte aus der AGENDA. Gibt es Punkte ZUR ABNAHME, sag, dass sie auf seine Entscheidung warten. "
+                                          "Du hakst nie selbst etwas ab und erklaerst nichts fuer erledigt, das entscheidet nur Alex. Nur aus diesem Protokoll, nichts erfinden.)")
             if _rb:
-                nutzer[-1]["content"] += ("\n\n(Auszug aus dem Chat, aelteste zuerst, neueste zuletzt:\n" + _rb
-                                          + "\nBeantworte die Frage nur aus diesem Auszug, in zwei bis drei Saetzen: worum ging es zuletzt und was kam heraus. "
+                print("Rueckblick: Chat-Auszug angehaengt", flush=True)
+                nutzer[-1]["content"] += ("\n\n(Auszug aus dem Chat mit Claude und Jarvis, aelteste zuerst, neueste zuletzt:\n" + _rb
+                                          + "\nNutze den Chat-Auszug fuer das, worueber zuletzt gesprochen wurde, in ein bis zwei Saetzen. "
                                           "Lies keinen Code und keine Befehle vor, sag hoechstens, dass sie im Chat stehen. Erfinde nichts dazu. Ruf kein Werkzeug auf.)")
         except Exception as fehler:
             print(f"Rueckblick fehlgeschlagen: {fehler}", flush=True)
@@ -1429,6 +3033,15 @@ def anreichern(anfrage):
             nutzer[-1]["content"] += ("\n\n(Achtung: Hier spricht Alex über sich selbst. Mit ich, mir und mein meint Alex sich, nicht dich. "
                                       "Antworte deshalb in der Du-Form, zum Beispiel: Du trinkst gerne Kaffee. Antworte nie mit Ich trinke … oder Ich mag … über Alex' Vorlieben.)")
         nutzer[-1]["content"] += f"\n\n(Systeminfo, nur nennen wenn danach gefragt: Jetzt ist es {datetime.now():%H:%M} Uhr am {datetime.now():%d.%m.%Y}.)"
+        _lang = "sechs bis acht Saetzen" in (hinweis or "")  # 14.12.2026: Erzaehl-/Namensfragen nicht wieder auf drei Saetze kuerzen
+        nutzer[-1]["content"] += (("\n\n(Stil: Erzaehle hier ausfuehrlich in sechs bis acht Saetzen, wie oben verlangt, auch morgens. Sprich deine Ueberlegungen nicht aus, " if _lang else "\n\n(Stil: Beantworte einfache Fragen in hoechstens drei kurzen Saetzen. Sprich deine Ueberlegungen nicht aus, ") + (
+                                  "begruende nicht, warum du etwas weisst, und nenne nichts Privates, wonach nicht gefragt wurde. "
+                                  "Du sprichst direkt mit deinem Gegenueber: immer Du-Form, nie in der dritten Person, nie: Frag Alex.)"))
+        if WETTER_FRAGE.search(text):
+            nutzer[-1]["content"] += ("\n\n(Wetter: Hole das Wetter immer frisch mit dem Wetter-Werkzeug oder der Internetsuche, nie aus Erinnerungen. "
+                                      "Nennt Alex keinen Ort, nimm " + HEIMATORT + ", ohne zu sagen warum.)")
+        if not fremd and not streamer() and not TEST.an and not anfrage.get("_fertig"):
+            nutzer[-1]["content"] += anknuepfen_hinweis()
     if befehl and nachrichten[-1] is nutzer[-1] and (WER_BIN_ICH.search(text) or ANLERNEN.match(text) or STIMME_VERGESSEN.match(text)):
         m = re.search(r"genau diesem Satz: (.+)$", befehl, re.S)
         satz = m.group(1).strip() if m else befehl
@@ -1442,6 +3055,22 @@ class Vermittler(BaseHTTPRequestHandler):
         print(f"{self.client_address[0]} {format % args}", flush=True)
 
     def do_GET(self):
+        if self.path == "/faeden" and self.client_address[0] in (os.environ.get("PC_IP", "192.168.1.50"), os.environ.get("HA_IP", "192.168.1.10"), "127.0.0.1"):
+            roh = (b"an" if faeden_an() else b"aus")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
+            return
+        if self.path == "/privat" and self.client_address[0] in (os.environ.get("PC_IP", "192.168.1.50"), os.environ.get("KI_IP", "192.168.1.20"), os.environ.get("HA_IP", "192.168.1.10")):
+            roh = (b"an" if privat_an() else b"aus")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
+            return
         if self.path == "/gehirn" and self.client_address[0] == "127.0.0.1":
             roh = json.dumps(GEHIRN).encode()
             self.send_response(200)
@@ -1478,6 +3107,37 @@ class Vermittler(BaseHTTPRequestHandler):
             except Exception:
                 self.send_error(400, "Fehlerhaft")
             return
+        if self.path == "/faeden":
+            if self.client_address[0] != os.environ.get("HA_IP", "192.168.1.10"):
+                self.send_response(403)
+                self.end_headers()
+                return
+            try:
+                an = json.loads(inhalt or b"{}").get("an") in (True, "true", "True", "on", 1, "1")
+                einstellung_setzen("faeden", "an" if an else "aus")
+                print(f"Faeden-Schalter per HA: {'an' if an else 'aus'}", flush=True)
+                self.send_response(204)
+            except Exception as fehler:
+                print(f"Faeden-Schalter fehlgeschlagen: {fehler}", flush=True)
+                self.send_response(400)
+            self.end_headers()
+            return
+        if self.path == "/privat":
+            if self.client_address[0] != os.environ.get("HA_IP", "192.168.1.10"):
+                self.send_error(403, "Nicht erlaubt")
+                return
+            try:
+                if json.loads(inhalt).get("an") in (True, "true", "True", "on", 1, "1"):
+                    PRIVAT_ZUSTAND["an"] = True
+                else:
+                    PRIVAT_ZUSTAND["an"] = False
+                print(f"Privatmodus: {'an' if privat_an() else 'aus'}", flush=True)
+                self.send_response(204)
+                self.end_headers()
+            except Exception as fehler:
+                print(f"Privatmodus-Meldung fehlerhaft: {fehler!r}", flush=True)
+                self.send_error(400, "Fehlerhaft")
+            return
         if self.path == "/sprecher":
             if self.client_address[0] not in STIMM_LIEFERANT:
                 self.send_error(403, "Nicht erlaubt")
@@ -1501,7 +3161,10 @@ class Vermittler(BaseHTTPRequestHandler):
                     print(f"Termine gesperrt (Sprecher {wer}, Streamer {streamer()})", flush=True)
                     ergebnis = {"ok": False, "text": "Termine sind privat. Sag freundlich, dass nur Alex seine Termine verwalten und abfragen kann."}
                 else:
-                    ergebnis = termine.befehl(termin_daten_pruefen(daten))
+                    _d = termin_daten_pruefen(daten)
+                    ergebnis = termine.befehl(_d)
+                    if _d.get("aktion") == "liste" and _d.get("zeitraum") == "heute" and isinstance(ergebnis.get("text"), str):
+                        ergebnis["text"] += erinnerung_stand()
             except Exception as fehler:
                 print(f"Termin-Anfrage fehlerhaft: {fehler}", flush=True)
                 ergebnis = {"ok": False, "text": "Beim Kalender ist ein Fehler aufgetreten."}
@@ -1519,9 +3182,9 @@ class Vermittler(BaseHTTPRequestHandler):
             self.send_error(403, "Nicht erlaubt")
             return
         TEST.an = self.client_address[0] == "127.0.0.1"
-        self._t0 = time.monotonic()   # 2026-12-14 Zeitmessung
-        self._t_vorbereitet = None
         self._quelle_ok = True
+        self._t0 = time.monotonic()   # 14.12.2026 Zeitmessung
+        self._t_vorbereitet = None
         fund = None
         zwang = None
         daten = None
@@ -1529,10 +3192,35 @@ class Vermittler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/chat") and inhalt:
             try:
                 daten = json.loads(inhalt)
+                gruss_abschneiden(daten)  # Notbremse 13.12.2026: mitgeschriebene Begruessung "Ich bin da" weg
                 _n = daten.get("messages") or []
                 _letzter = max((i for i, m in enumerate(_n) if m.get("role") == "user"), default=-1)
                 self._quelle_ok = any(m.get("role") == "tool" for m in _n[_letzter + 1:])
-                grund = verwerfen(daten)
+                _txt = _n[-1].get("content") if _n and _n[-1].get("role") == "user" and isinstance(_n[-1].get("content"), str) else None
+                _ruhe = None
+                if _txt is not None and _txt.strip() in ("Not-Stopp", "Not-Stopp-Taste"):
+                    if _txt.strip() == "Not-Stopp-Taste":
+                        unterbrechung_merken("Taste Jarvis neu laden")
+                    notstopp_klick(musik=_txt.strip() == "Not-Stopp", ruhe=None if _txt.strip() == "Not-Stopp" else NEULADEN_RUHE)  # Taste: Musik laeuft weiter (Alex 12.12.2026)
+                    _ruhe = "Not-Stopp"
+                elif _txt is not None and time.time() < NOTSTOPP["ruhe_bis"]:
+                    _ruhe = "Ruhe nach Not-Stopp"
+                if _ruhe:
+                    if not privat_an():
+                        print(f"{_ruhe}: still, keine Antwort", flush=True)
+                    roh = leere_antwort(daten)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson" if daten.get("stream", True) else "application/json")
+                    self.send_header("Content-Length", str(len(roh)))
+                    self.end_headers()
+                    self.wfile.write(roh)
+                    self.wfile.flush()
+                    return
+                self._fremd_still = False
+                if _txt is not None and not JARVIS_ANFANG.search(_txt):
+                    _wer, _wert = sprecher()
+                    self._fremd_still = _wer == "Gast" and _wert < FREMD_GRENZE
+                grund = privat_verwerfen(daten) or verwerfen(daten)
                 if grund:
                     print(grund, flush=True)
                     roh = leere_antwort(daten)
@@ -1544,24 +3232,36 @@ class Vermittler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     return
                 aendern = kalender_vorbereiten(daten)
-                if not aendern:   # 2026-12-14 Mittler: schwere Technikfragen gehen an die grosse KI, das Fenster oeffnet sich sofort
+                _kb = kalender_bestaetigung(daten)
+                if _kb:   # 13.12.2026: fester Satz aus der gespeicherten Zeile, ohne Sprachmodell, ohne "?"
+                    print(f"Kalender: feste Bestaetigung: {_kb}", flush=True)
+                    verlauf_antwort(_kb)
+                    self.senden(200, {"Content-Type": "application/x-ndjson" if daten.get("stream", True) else "application/json"},
+                                [fertige_antwort(daten, _kb)], None)
+                    return
+                if not aendern:   # 14.12.2026 Spatenstich Mittler, Schritt 1: Weiche im Trockenlauf (nur Protokoll)
                     try:
                         _letzte = (daten.get("messages") or [{}])[-1]
                         if _letzte.get("role") == "user" and isinstance(_letzte.get("content"), str):
                             _w, _ = sprecher()
-                            if mittler.pruefen(_letzte["content"], _w, streamer()) == "gross":
+                            if mittler.pruefen(_letzte["content"], _w, privat_an() or streamer()) == "gross":
                                 _frage = _letzte["content"].split("\n\n(")[0].strip()
-                                _vor = mittler.sprach_frage(_frage)
-                                print(f"Mittler: Antwort der grossen KI: {_vor[:120]}", flush=True)
+                                _vor = mittler.sprach_frage(_frage)   # 14.12.2026: oeffnet sofort das Chatfenster
+                                print(f"Mittler: Antwort von Claude: {_vor[:120]}", flush=True)
+                                verlauf_antwort(_vor)
                                 self.senden(200, {"Content-Type": "application/x-ndjson" if daten.get("stream", True) else "application/json"},
                                             [fertige_antwort(daten, _vor)], None)
                                 return
                     except Exception as fehler:
                         print(f"Mittler: Fehler {fehler}", flush=True)
+                namen_angleichen(daten)   # 14.12.2026
                 fund = internetfrage(daten)
                 zwang = None if aendern else zwangsfrage(daten)
                 angereichert = anreichern(daten)
                 self._t_vorbereitet = time.monotonic()
+                if angereichert.pop("_kein_web", None):   # Rueckblick: nur aus dem Chat, keine Internetsuche
+                    zwang = None
+                    fund = None
                 fertig = angereichert.pop("_fertig", None)
                 if fertig == STILL:
                     print("Befehl erledigt, Jarvis bleibt still", flush=True)
@@ -1575,33 +3275,77 @@ class Vermittler(BaseHTTPRequestHandler):
                     return
                 if fertig:
                     print(f"Feste Antwort ohne Sprachmodell: {fertig[:120]}", flush=True)
+                    verlauf_antwort(fertig)   # 14.12.2026: auch feste Antworten fuer Wiederholen und Tagebuch
                     self.senden(200, {"Content-Type": "application/x-ndjson" if daten.get("stream", True) else "application/json"},
                                 [fertige_antwort(daten, fertig)], None)
                     return
-                inhalt = json.dumps(angereichert).encode()
+                if not WEB_AN:
+                    if zwang:
+                        print("Websuche gesperrt (Testphase): keine Zwangssuche", flush=True)
+                    zwang = None
+                    vorher = len(angereichert.get("tools") or [])
+                    angereichert["tools"] = [w for w in (angereichert.get("tools") or []) if "internetsuche" not in json.dumps(w, ensure_ascii=False).lower()]
+                    if not angereichert["tools"]:
+                        angereichert.pop("tools")
+                    angereichert.setdefault("messages", []).insert(0, {"role": "system", "content": "Du hast gerade keinen Internetzugang und kannst nichts nachsehen. Kuendige nie eine Suche an. Fragt Alex nach seinen Erinnerungen, nach Personen oder seinem Leben und du findest dazu nichts, sag: Dazu finde ich nichts in meinem Gedächtnis. Nur bei Sport, Nachrichten oder aktuellen Fragen sag kurz: Das kann ich gerade nicht nachsehen. Weisst du sonst etwas nicht, sag kurz, dass du es nicht weisst."})
+                    if vorher and len(angereichert.get("tools") or []) < vorher:
+                        print("Websuche gesperrt (Testphase): Werkzeug internetsuche entfernt", flush=True)
+                if fund and angereichert.get("tools"):
+                    angereichert.pop("tools", None)  # Schalt-Sperre bei Internet 13.12.2026 (Alex): nach Webinhalt keine Geraete-/Kalender-Werkzeuge
+                    print("Schalt-Sperre: Internetfund im Spiel, keine Werkzeuge in dieser Antwort", flush=True)
+                _opt = angereichert.setdefault("options", {})
+                if not _opt.get("num_predict") or _opt["num_predict"] < 0 or _opt["num_predict"] > ANTWORT_TOKENS:
+                    _opt["num_predict"] = ANTWORT_TOKENS  # Endlosschutz
+                if zwang and SPORT_NEWS.search(korrigieren(zwang)):
+                    _opt["num_predict"] = 1  # Sport/Nachrichten: nicht aus Modellwissen raten, gleich suchen
+                    angereichert.pop("tools", None)
+                inhalt = json.dumps(modell_setzen(angereichert)).encode()
             except Exception as fehler:
                 print(f"Gedaechtnis uebersprungen: {fehler}", flush=True)
-        antwort = requests.request(
-            self.command, jarvis.OLLAMA_URL + self.path, data=inhalt, stream=True, timeout=300,
-            headers={"Content-Type": self.headers.get("Content-Type", "application/json")})
+        self._beginn = time.time()
+        try:
+            antwort = requests.request(
+                self.command, jarvis.OLLAMA_URL + self.path, data=inhalt, stream=True,
+                timeout=(10, ANTWORT_SEKUNDEN) if daten is not None else 300,
+                headers={"Content-Type": self.headers.get("Content-Type", "application/json")})
+        except requests.exceptions.RequestException as fehler:
+            if daten is None:
+                raise
+            print(f"Endlosschutz: Sprachmodell antwortet nicht ({fehler})", flush=True)
+            self.senden(200, {"Content-Type": "application/x-ndjson"}, [fertige_antwort(daten, "Kann ich nicht ausführen.")], None)
+            return
+        self._oben = antwort if daten is not None else None
+        self._daten = daten
         if aendern and antwort.status_code == 200:
             roh = antwort.content
             text, werkzeug = antwort_lesen(roh)
             if not werkzeug and TERMIN_BEHAUPTUNG.search(text):
                 print(f"Kalender-Flunkern abgefangen: '{text[:120]}'", flush=True)
-                roh = fertige_antwort(daten, "Das hat nicht geklappt, sag es bitte noch mal.")
+                roh = fertige_antwort(daten, "Hab ich nicht eintragen können, sag es bitte noch mal.")
             self.senden(antwort.status_code, antwort.headers, [roh], None)
             return
         if zwang and antwort.status_code == 200:
             roh = antwort.content
             text, werkzeug = antwort_lesen(roh)
             treffer = []
-            if not werkzeug and (AUSWEICH.search(text) or SPORT_NEWS.search(korrigieren(zwang))):
+            if not werkzeug and (AUSWEICH.search(text) or SPORT_NEWS.search(korrigieren(zwang)) or BEGINN_FRAGE.search(zwang)):
                 print(f"Zwangssuche: '{zwang}' (Antwort war: {text[:80]})", flush=True)
                 try:
                     treffer = searx(zwang)
                 except Exception as fehler:
                     print(f"Zwangssuche fehlgeschlagen: {fehler}", flush=True)
+            if treffer and SPORT_NEWS.search(korrigieren(zwang)):
+                treffer = sport_vorsortieren(treffer, zwang)
+                # Trefferliste protokollieren (12.12.2026, Alex): nur Quelle, Altersmarke und Namen, keine Texte
+                for e in treffer[:6]:
+                    seite = e.get("url", "").split("/")[2].replace("www.", "") if "//" in e.get("url", "") else "?"
+                    marke = re.match(r"\[[^\]]+\]", e.get("titel", ""))
+                    namen = sorted(set(re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]+(?:\s+(?:van|de))?\s+[A-ZÄÖÜ][a-zäöüß]{2,}\b", f"{e.get('titel', '')} {e.get('text', '')}")))[:8]
+                    print(f"Sport-Treffer: {seite} {marke.group(0) if marke else '[Datum unklar]'} Namen: {', '.join(namen) or '-'}", flush=True)
+                threading.Thread(target=aussprache_vorschlaege, args=(treffer,), daemon=True).start()
+            if not treffer and SPORT_NEWS.search(korrigieren(zwang)):
+                self.senden(200, {"Content-Type": "application/x-ndjson"}, [text_antwort(daten, "Dazu finde ich gerade nichts Aktuelles.")], None)
+                return
             if not treffer:
                 self.senden(antwort.status_code, antwort.headers, [roh], None)
                 return
@@ -1617,13 +3361,50 @@ class Vermittler(BaseHTTPRequestHandler):
             heute = datetime.now().strftime("%d.%m.%Y")
             gestern = (datetime.now() - timedelta(days=1)).strftime("%d.%m.%Y")
             nutzer["content"] += (f"\n\n(Heute ist der {heute}, gestern war der {gestern}. Ergebnisse der Internetsuche zu dieser Frage. Beantworte die Frage jetzt direkt "
-                                  "und kurz damit und nenne die Quelle, zum Beispiel laut Wikipedia. Bei Sport und Nachrichten zaehlt nur der "
+                                  "und kurz damit, ohne Quelle oder Webseite zu nennen (Alex will nur das Ergebnis). Bei Sport und Nachrichten zaehlt nur der "
                                   "neueste Stand; widersprechen sich Treffer, nimm den neuesten und sag, wenn es unsicher ist. Sag Ja, Nein, Sieger oder "
                                   "Ergebnis nur, wenn ein Treffer es ausdruecklich belegt; sonst sag genau: Dazu finde ich nichts Gesichertes. Erfinde nichts dazu:\n"
                                   + "\n".join(f"- {('[' + e['datum'] + '] ') if e.get('datum') else ''}{e['titel']}: {e['text']} ({e['url']})" for e in treffer) + ")")
+            sport = bool(SPORT_NEWS.search(korrigieren(zwang)))
+            if sport:
+                nutzer["content"] = (zwang + f"\n\n(Heute ist der {heute}. Suchtreffer aus dem Internet:\n"
+                                     + "\n".join(f"- {e['titel']}: {e['text']} ({e['url'].split('/')[2] if '//' in e['url'] else e['url']})" for e in treffer[:6])
+                                     + "\nFasse in hoechstens zwei kurzen Saetzen zusammen, was diese Treffer zur Frage sagen, mit konkreten Namen und "
+                                       "Ergebnissen aus den Treffern. Nenne keine Quelle und keine Webseite, sag nur das Ergebnis. Nur Angaben aus den Treffern, nichts aus "
+                                       "deinem eigenen Wissen, nichts Persoenliches, sprich dein Gegenueber mit du an. Treffer, die offensichtlich aus einem frueheren Jahr oder Turnier stammen, "
+                                       "laesst du weg. Fragt jemand nach heute, nenne nur, was die Treffer fuer heute sagen. Nenne kein Datum und keine Jahreszahl, "
+                                       "ausser die Frage will genau das wissen. Eine Uhrzeit nennst du nur, wenn ein Treffer ausdruecklich Anwurf, Beginn oder ab ... Uhr sagt; "
+                                       "Uhrzeiten von Artikeln sind keine Spielzeiten. Treffer mit [von gestern] oder [aelter] beschreiben NICHT heute: "
+                                       "sag dann gestern oder lass sie weg.)")
+                if BEGINN_FRAGE.search(zwang):  # 13.12.2026 Alex: nur die naechste kommende Anfangszeit
+                    jetzt = datetime.now().strftime("%H:%M")
+                    nutzer["content"] = nutzer["content"][:-1] + (f" Jetzt ist es {jetzt} Uhr. Gefragt ist, wann es losgeht: Nenne nur die naechste Anfangszeit, "
+                                                                  f"die noch kommt, zum Beispiel: Heute Abend geht es um 20 Uhr los. Anfangszeiten vor {jetzt} Uhr sind vorbei "
+                                                                  "und werden nicht genannt. Steht keine kommende Zeit in den Treffern, sag kurz, dass du fuer spaeter keine Anfangszeit findest.)")
+                daten.setdefault("options", {})["temperature"] = 0
+                # Sport ohne Verlauf (12.12.2026, Alex): kein Gespraechsverlauf/Anknuepfen, nur die Frage mit frischen Treffern
+                daten["messages"] = [{"role": "system", "content": "Du bist Jarvis, ein knapper Sprachassistent. Antworte auf Deutsch in Du-Form."}, nutzer]
+                if not (HEUTE_FRAGE.search(zwang) and not ERGEBNIS_FRAGE.search(zwang)):
+                    nutzer["content"] = nutzer["content"][:-1] + (" Bei Ergebnissen sag, wann es war: heute, gestern oder der Wochentag. "
+                                                                  "Ein Treffer [von gestern] heisst: gestern gespielt.)")
             fund = (zwang, treffer[0]["url"])
             self._quelle_ok = True
-            antwort = requests.post(jarvis.OLLAMA_URL + self.path, json=daten, stream=True, timeout=300)
+            daten.setdefault("options", {})["num_predict"] = ANTWORT_TOKENS  # Endlosschutz
+            if daten.pop("tools", None):
+                print("Schalt-Sperre: Zwangssuche mit Webinhalt, Werkzeuge entfernt", flush=True)  # 13.12.2026 (Alex)
+            try:
+                antwort = requests.post(jarvis.OLLAMA_URL + self.path, json=modell_setzen(daten), stream=True, timeout=(10, ANTWORT_SEKUNDEN))
+                if sport and antwort.status_code == 200:
+                    roh_s = antwort.content
+                    text_s, _ = antwort_lesen(roh_s)
+                    gepruefter = sport_nachkontrolle(text_s, treffer, zwang)
+                    self.senden(200, {"Content-Type": "application/x-ndjson"}, [text_antwort(daten, gepruefter)], None)
+                    return
+            except requests.exceptions.RequestException as fehler:
+                print(f"Endlosschutz: Sprachmodell antwortet nicht ({fehler})", flush=True)
+                self.senden(200, {"Content-Type": "application/x-ndjson"}, [fertige_antwort(daten, "Kann ich nicht ausführen.")], None)
+                return
+            self._oben = antwort
         self.senden(antwort.status_code, antwort.headers, antwort.iter_content(chunk_size=None), fund)
 
     def senden(self, status, kopf, stuecke, fund):
@@ -1632,31 +3413,59 @@ class Vermittler(BaseHTTPRequestHandler):
         self.end_headers()
         roh = b""
         puffer = b""
-        stand = {"rest": "", "weiter": gespraech(), "quelle_ok": getattr(self, "_quelle_ok", True)}
+        stand = {"rest": "", "weiter": gespraech() and not getattr(self, "_fremd_still", False), "quelle_ok": getattr(self, "_quelle_ok", True)}
+        oben, beginn = getattr(self, "_oben", None), getattr(self, "_beginn", time.time())
+        self._oben = None
+        if oben is not None:
+            LAUFEND["seit"] = beginn
+        abbruch = None
         _erstes = None
-        for stueck in stuecke:
-            if _erstes is None and stueck.strip():
-                _erstes = time.monotonic()
-            puffer += stueck
-            *zeilen, puffer = puffer.split(b"\n")
-            for zeile in zeilen:
-                self.wfile.write(emoji_weg(zeile, stand) + b"\n")
-            self.wfile.flush()
-            if fund:
-                roh += stueck
+        try:
+            for stueck in stuecke:
+                if _erstes is None and stueck.strip():
+                    _erstes = time.monotonic()
+                puffer += stueck
+                *zeilen, puffer = puffer.split(b"\n")
+                for zeile in zeilen:
+                    self.wfile.write(emoji_weg(zeile, stand) + b"\n")
+                self.wfile.flush()
+                if fund:
+                    roh += stueck
+                if oben is not None and NOTSTOPP["zeit"] > beginn:
+                    abbruch = ""
+                    break
+                if oben is not None and time.time() - beginn > ANTWORT_SEKUNDEN:
+                    abbruch = " Kann ich nicht ausführen."
+                    break
+        except requests.exceptions.RequestException as fehler:
+            print(f"Endlosschutz: Sprachmodell stockt ({fehler})", flush=True)
+            abbruch = " Kann ich nicht ausführen."
+        if oben is not None:
+            LAUFEND["seit"] = 0.0
+        if abbruch is not None:
+            print("Antwort abgebrochen (" + ("Not-Stopp" if not abbruch else "Endlosschutz") + ")", flush=True)
+            try:
+                oben.close()  # Ollama bricht ab, sobald die Verbindung zu ist
+            except Exception:
+                pass
+            fund = None
+            if not abbruch:
+                stand["weiter"] = False  # nach Not-Stopp nicht weiter zuhoeren
+            puffer = fertige_antwort(getattr(self, "_daten", None) or {}, abbruch).rstrip(b"\n")
         if puffer:
             self.wfile.write(emoji_weg(puffer, stand))
             self.wfile.flush()
-        try:   # 2026-12-14 Zeitmessung je Station (nur mitschreiben), Auswertung: zeitmessung_auswerten.py
+        try:   # 14.12.2026 Zeitmessung je Station (nur mitschreiben)
             t0 = getattr(self, "_t0", None)
             if t0 is not None and not TEST.an and self.path.startswith("/api/chat"):
+                _ende = time.monotonic()
                 _tv = getattr(self, "_t_vorbereitet", None)
                 eintrag = {"zeit": datetime.now().isoformat(timespec="seconds"), "art": "proxy",
                            "vorbereitung_ms": round((_tv - t0) * 1000) if _tv else None,
-                           "modell_erstes_wort_ms": round((_erstes - (_tv or t0)) * 1000) if _erstes else None,
-                           "gesamt_ms": round((time.monotonic() - t0) * 1000)}
-                with open(os.path.expanduser("~/jarvis/zeitmessung.jsonl"), "a", encoding="utf-8") as f:
-                    f.write(json.dumps(eintrag) + "\n")
+                           "modell_erstes_wort_ms": round((_erstes - (_tv or t0)) * 1000) if (_erstes and oben is not None) else None,
+                           "gesamt_ms": round((_ende - t0) * 1000), "mit_modell": oben is not None}
+                threading.Thread(target=lambda e=eintrag: requests.post("http://127.0.0.1:8096/api/zeitmessung", json=e, timeout=3),
+                                 daemon=True).start()   # Proxy darf im Home nicht schreiben (ProtectHome)
         except Exception as fehler:
             print(f"Zeitmessung: {fehler}", flush=True)
         if fund:
@@ -1668,6 +3477,7 @@ class Vermittler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     termine.starten()
     taegliche_erinnerung.starten()
+    threading.Thread(target=faeden_waechter, daemon=True).start()
     print(f"JARVIS Gedächtnis-Proxy lauscht auf Port {LAUSCHEN[1]}, "
           f"leitet weiter an {jarvis.OLLAMA_URL}", flush=True)
     ThreadingHTTPServer(LAUSCHEN, Vermittler).serve_forever()

@@ -45,6 +45,7 @@ git clone <dieses Repository> jarvis && cd jarvis
 cp proxy/.env.example database/.env      # POSTGRES_PASSWORD setzen: langer Zufallswert
 cd database && docker compose up -d
 docker exec -i jarvis-postgres psql -U jarvis -d jarvis < schema.sql
+docker exec -i jarvis-postgres psql -U jarvis -d jarvis < ergaenzung.sql
 ```
 
 Die Datenbank lauscht nur auf `127.0.0.1`. Die Kalender-Tabelle legt `termine.py` beim ersten Start selbst an.
@@ -132,8 +133,9 @@ Im Ordner `homeassistant/`:
 
 | Datei | Wohin | Wofür |
 |---|---|---|
-| `jarvis_packages.yaml` | `packages/` | Küchentimer, „Musik an“, Klingel-Ansage, „Zeig mir die Haustür“ |
-| `scripts.yaml` | in die eigene `scripts.yaml` | Internetsuche, Wetter, Timer als Werkzeuge fürs Sprachmodell |
+| `jarvis_packages.yaml` | `packages/` | „Musik an“, Klingel-Ansage, „Zeig mir die Haustür“ |
+| `timer.yaml` | `packages/` | Bis zu drei Timer mit Namen, in Minuten oder Stunden, Ansage im gewählten Raum |
+| `scripts.yaml` | in die eigene `scripts.yaml` | Internetsuche und Wetter als Werkzeuge fürs Sprachmodell |
 | `jarvis_kalender.yaml` | `packages/` | Kalender: Weiterleitung an den Proxy und Erinnerungs-Ansage am PC |
 | `kalender_scripts.yaml` | in die eigene `scripts.yaml` | Werkzeuge „Termin eintragen“, „Termine abfragen“, „Termin absagen“ |
 | `zeitschaltuhr_wiederholung.yaml` | Beispiel | Zeitschaltuhr für Cloud-Steckdosen mit Versatz und bis zu 4 Versuchen |

@@ -48,6 +48,7 @@ git clone <this repository> jarvis && cd jarvis
 cp proxy/.env.example database/.env      # set POSTGRES_PASSWORD to a long random value
 cd database && docker compose up -d
 docker exec -i jarvis-postgres psql -U jarvis -d jarvis < schema.sql
+docker exec -i jarvis-postgres psql -U jarvis -d jarvis < ergaenzung.sql
 ```
 
 The database listens on `127.0.0.1` only. `termine.py` creates the calendar table itself on first start.
@@ -136,8 +137,9 @@ In the folder `homeassistant/`:
 
 | File | Where | What for |
 |---|---|---|
-| `jarvis_packages.yaml` | `packages/` | Kitchen timer, "music on", doorbell announcement, "show me the front door" |
-| `scripts.yaml` | into your `scripts.yaml` | Web search, weather, timer as tools for the language model |
+| `jarvis_packages.yaml` | `packages/` | "Music on", doorbell announcement, "show me the front door" |
+| `timer.yaml` | `packages/` | Up to three named timers, in minutes or hours, announced in the chosen room |
+| `scripts.yaml` | into your `scripts.yaml` | Web search and weather as tools for the language model |
 | `jarvis_kalender.yaml` | `packages/` | Calendar: forwarding to the proxy and reminder announcement on the PC |
 | `kalender_scripts.yaml` | into your `scripts.yaml` | Tools "add appointment", "list appointments", "cancel appointment" |
 | `zeitschaltuhr_wiederholung.yaml` | example | Timer switch for cloud plugs with an offset and up to 4 retries |

@@ -14,6 +14,22 @@ load_dotenv(ORDNER / ".env")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://192.168.1.20:11434")
 EMBED_MODELL = "bge-m3"
 CHAT_MODELL = "qwen3:4b-instruct"
+KONTEXT = 16384   # 14.12.2026: ueberall gleich, sonst laedt Ollama das Modell bei jedem Wechsel neu
+
+
+def chat_modell():
+    """Aktuelles Sprachmodell aus der Einstellung 'sprachmodell' (Rueckweg auf 4B: Einstellung aendern)."""
+    try:
+        with verbinden() as db:
+            z = db.execute("SELECT wert FROM einstellungen WHERE name = 'sprachmodell'").fetchone()
+        return (z[0] if z and z[0] else CHAT_MODELL)
+    except Exception:
+        return CHAT_MODELL
+
+
+def modell_felder():
+    m = chat_modell()
+    return {"model": m, **({"think": False} if m.startswith("qwen3:8b") else {})}
 MINDEST_AEHNLICHKEIT = 0.5
 ARTEN = ["Tatsache", "Vermutung", "Schlussfolgerung"]
 
@@ -70,7 +86,7 @@ def fragen(frage, mit_gedaechtnis=True):
                    "Wenn die Erinnerungen die Frage nicht beantworten, sag das offen und erfinde nichts.\n\n"
                    "Erinnerungen:\n" + ("\n".join(zeilen) or "(keine passenden Erinnerungen)"))
     antwort = requests.post(f"{OLLAMA_URL}/api/chat", json={
-        "model": CHAT_MODELL, "stream": False,
+        **modell_felder(), "stream": False, "options": {"num_ctx": KONTEXT},
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": frage}]}, timeout=300)
     antwort.raise_for_status()

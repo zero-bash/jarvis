@@ -28,6 +28,8 @@ def tabelle():
                    "erinnerung timestamptz, erinnert boolean NOT NULL DEFAULT false, "
                    "aktiv boolean NOT NULL DEFAULT true, angelegt timestamptz NOT NULL DEFAULT now())")
         db.execute("ALTER TABLE termine ADD COLUMN IF NOT EXISTS jaehrlich boolean NOT NULL DEFAULT false")
+        db.execute("ALTER TABLE termine ADD COLUMN IF NOT EXISTS woechentlich boolean NOT NULL DEFAULT false")   # 13.12.2026 Muelltonne
+        db.execute("ALTER TABLE termine ADD COLUMN IF NOT EXISTS monatlich boolean NOT NULL DEFAULT false")
 
 
 def jetzt():
@@ -92,7 +94,65 @@ def sprechen(beginn, ganztags):
     return f"{tag} um {b.hour}:{b.minute:02d} Uhr"
 
 
-def eintragen(titel, datum, uhrzeit=None, erinnerung_minuten=None, jaehrlich=False):
+import threading
+import time
+_SPERRE = threading.Lock()
+# 13.12.2026 (Alex: "Feste Bestaetigung ja"): Jarvis liest nach dem Eintragen genau das vor, was gespeichert wurde.
+LETZTE_BESTAETIGUNG = {"text": "", "zeit": 0.0}
+LETZTER_EINTRAG = {"nr": None, "zeit": 0.0}   # 14.12.2026: fuer die Rueckfrage nach dem Vorlauf
+FAHRT_FRAGE = " Musst du dafür irgendwo hinfahren? Soll ich dich dann eine oder zwei Stunden vorher erinnern?"
+
+
+def vorlauf_setzen(minuten):
+    """14.12.2026 Alex: Antwort auf die Fahrt-Rueckfrage, Erinnerung des zuletzt eingetragenen Termins verschieben."""
+    if not LETZTER_EINTRAG["nr"] or time.time() - LETZTER_EINTRAG["zeit"] > 600:
+        return None
+    with jarvis.verbinden() as db:
+        z = db.execute("UPDATE termine SET erinnerung = beginn - %s * interval '1 minute', erinnert = false WHERE id = %s "
+                       "RETURNING titel, beginn, erinnerung", (int(minuten), LETZTER_EINTRAG["nr"])).fetchone()
+    LETZTER_EINTRAG.update(nr=None, zeit=0.0)
+    if not z:
+        return None
+    titel, beginn, erinnerung = z
+    if erinnerung <= jetzt():
+        return f"Gut. Für {titel} ist das schon jetzt, ich sage dir gleich Bescheid."
+    wie = {60: "eine Stunde", 90: "anderthalb Stunden", 120: "zwei Stunden", 180: "drei Stunden"}.get(int(minuten), f"{int(minuten)} Minuten")
+    return f"Gut, ich erinnere dich {wie} vorher, um {erinnerung.astimezone(ZONE):%H:%M} Uhr."
+
+
+def ansage_tag(beginn, ganztags):
+    b = beginn.astimezone(ZONE)
+    tag = f"{WOCHENTAGE[b.weekday()].capitalize()}, {b.day}. {MONATE[b.month - 1]}"
+    if b.year != jetzt().year:
+        tag += f" {b.year}"
+    if ganztags:
+        return tag + ", ganztägig"
+    return tag + (f", {b.hour} Uhr" if b.minute == 0 else f", {b.hour} Uhr {b.minute:02d}")
+
+
+def fest_bestaetigen(titel, beginn, ganztags, erinnerung, jaehrlich, woechentlich=False, monatlich=False):
+    satz = f"Eingetragen: {ansage_tag(beginn, ganztags)}, {titel}."
+    if jaehrlich:
+        satz += " Jedes Jahr."
+    elif woechentlich:
+        satz += " Jede Woche."
+    elif monatlich:
+        satz += " Jeden Monat."
+    if ganztags:
+        satz += " Ich erinnere dich morgens am Tag." if erinnerung is not None else ""
+    elif erinnerung is not None:
+        vorher = int((beginn - erinnerung).total_seconds() // 60)
+        satz += (" Ich melde mich eine Stunde vorher." if vorher == 60 else
+                 " Ich melde mich zur Terminzeit." if vorher == 0 else f" Ich melde mich {vorher} Minuten vorher.")
+    return satz
+
+
+TELEFON_VORHER = 2   # Minuten; 14.12.2026 Alex: bei Telefonaten reicht 1 bis 2 Minuten vorher
+TELEFON_TITEL = re.compile(r"telefon|anruf|anrufen|r(?:ü|ue)ckruf|telko|videocall|video-call|zoom|teams", re.I)
+STANDARD_VORHER = 60   # Minuten; Geburtstage/ganztags bleiben wie bisher (morgens)
+
+
+def eintragen(titel, datum, uhrzeit=None, erinnerung_minuten=None, jaehrlich=False, woechentlich=False, monatlich=False):
     titel = (titel or "").strip() or "Termin"
     tag = datum_lesen(datum)
     zeit = zeit_lesen(uhrzeit)
@@ -103,23 +163,63 @@ def eintragen(titel, datum, uhrzeit=None, erinnerung_minuten=None, jaehrlich=Fal
         morgens = datetime(tag.year, tag.month, tag.day, GANZTAGS_ERINNERUNG, 0, tzinfo=ZONE)
         erinnerung = morgens if morgens > jetzt() else None
     if not ganztags:
-        vorher = max(0, int(float(erinnerung_minuten or 0)))
+        standard = TELEFON_VORHER if TELEFON_TITEL.search(titel) else STANDARD_VORHER   # 14.12.2026 Alex: Telefonate punktgenau, Fahrten mit Vorlauf
+        vorher = max(0, int(float(erinnerung_minuten or standard)))   # 13.12.2026 Alex: grundsaetzlich 1 Stunde vorher melden
         erinnerung = beginn - timedelta(minutes=vorher)
         if beginn < jetzt():
             return {"ok": False, "text": f"Der Zeitpunkt {sprechen(beginn, False)} liegt in der Vergangenheit. Frag nach dem richtigen Tag."}
+    with _SPERRE:   # 13.12.2026: zwei gleichzeitige Werkzeug-Aufrufe legten denselben Termin doppelt an
+        ergebnis = _eintragen_gesperrt(titel, beginn, ganztags, erinnerung, jaehrlich, bool(woechentlich) and not jaehrlich,
+                                       bool(monatlich) and not jaehrlich and not woechentlich)
+    # 14.12.2026 Alex: bei Terminen mit Uhrzeit (kein Telefonat) nachfragen, ob eine Fahrt dazugehoert
+    if (ergebnis.get('ok') and ergebnis.get('nr') and not ganztags and not erinnerung_minuten and not jaehrlich
+            and not TELEFON_TITEL.search(titel)):
+        LETZTER_EINTRAG.update(nr=ergebnis['nr'], zeit=time.time())
+        ergebnis['text'] += FAHRT_FRAGE
+        if LETZTE_BESTAETIGUNG['text']:
+            LETZTE_BESTAETIGUNG['text'] += FAHRT_FRAGE
+    return ergebnis
+
+
+def _eintragen_gesperrt(titel, beginn, ganztags, erinnerung, jaehrlich, woechentlich=False, monatlich=False):
+    doppelt = gleicher_termin(titel, beginn, ganztags, jaehrlich)   # 12.12.2026: nicht doppelt eintragen
+    if doppelt:
+        print(f"Termin nicht doppelt eingetragen, steht schon als {doppelt[0]}: {doppelt[1]}", flush=True)
+        LETZTE_BESTAETIGUNG.update(text=f"Steht schon drin: {ansage_tag(doppelt[2], doppelt[3])}, {doppelt[1]}.", zeit=time.time())
+        return {"ok": True, "text": f"Steht schon drin: {doppelt[1]}, {sprechen(doppelt[2], doppelt[3])}."}
     with jarvis.verbinden() as db:
-        nr = db.execute("INSERT INTO termine (titel, beginn, ganztags, erinnerung, erinnert, jaehrlich) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
-                        (titel, beginn, ganztags, erinnerung, erinnerung is not None and erinnerung <= jetzt(), bool(jaehrlich))).fetchone()[0]
+        nr = db.execute("INSERT INTO termine (titel, beginn, ganztags, erinnerung, erinnert, jaehrlich, woechentlich, monatlich) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                        (titel, beginn, ganztags, erinnerung, erinnerung is not None and erinnerung <= jetzt(), bool(jaehrlich), woechentlich, monatlich)).fetchone()[0]
     print(f"Termin {nr} eingetragen: {titel} {beginn.isoformat()} (Erinnerung {erinnerung})", flush=True)
     hinweis = ""
     if ganztags and erinnerung is not None:
         hinweis = f" Ich erinnere dich an dem Tag um {GANZTAGS_ERINNERUNG} Uhr."
     elif erinnerung is not None:
         hinweis = (" Ich erinnere dich zur Terminzeit." if erinnerung == beginn else
-                   f" Ich erinnere dich {int((beginn - erinnerung).total_seconds() // 60)} Minuten vorher.")
+                   (" Ich melde mich eine Stunde vorher." if beginn - erinnerung == timedelta(minutes=60) else f" Ich erinnere dich {int((beginn - erinnerung).total_seconds() // 60)} Minuten vorher."))
     wieder = " Jedes Jahr wiederkehrend." if jaehrlich else ""
-    return {"ok": True, "text": f"Eingetragen: {titel}, {sprechen(beginn, ganztags)}{', ganztägig' if ganztags else ''}.{wieder}{hinweis}"}
+    LETZTE_BESTAETIGUNG.update(text=fest_bestaetigen(titel, beginn, ganztags, erinnerung, jaehrlich, woechentlich, monatlich), zeit=time.time())
+    return {"ok": True, "nr": nr, "text": f"Eingetragen: {titel}, {sprechen(beginn, ganztags)}{', ganztägig' if ganztags else ''}.{wieder}{hinweis}"}
 
+
+def _woerter(titel):
+    return {w.rstrip("s") for w in re.findall(r"[a-zäöüß]+", (titel or "").lower()) if len(w) > 2}
+
+
+def gleicher_termin(titel, beginn, ganztags, jaehrlich):
+    """Aktiver Termin am selben Tag (bei jaehrlichen: gleicher Tag und Monat) mit aehnlichem Titel, sonst None."""
+    neu = _woerter(titel)
+    with jarvis.verbinden() as db:
+        zeilen = db.execute("SELECT id, titel, beginn, ganztags, jaehrlich FROM termine WHERE aktiv").fetchall()
+    for nr, alt_titel, alt_beginn, alt_ganz, alt_jaehrlich in zeilen:
+        a = alt_beginn.astimezone(ZONE)
+        gleich_tag = (a.month, a.day) == (beginn.month, beginn.day) and (a.year == beginn.year or (jaehrlich and alt_jaehrlich))
+        if not gleich_tag or (not ganztags and not alt_ganz and a.hour * 60 + a.minute != beginn.hour * 60 + beginn.minute):
+            continue
+        alt_w = _woerter(alt_titel)
+        if neu and alt_w and (neu <= alt_w or alt_w <= neu):
+            return nr, alt_titel, a, alt_ganz
+    return None
 
 def zeitraum_lesen(zeitraum):
     heute = jetzt().date()
@@ -153,10 +253,11 @@ def liste(zeitraum="heute"):
     a = datetime(von.year, von.month, von.day, tzinfo=ZONE)
     b = datetime(bis.year, bis.month, bis.day, tzinfo=ZONE)
     with jarvis.verbinden() as db:
-        zeilen = db.execute("SELECT titel, beginn, ganztags FROM termine WHERE aktiv AND beginn >= %s AND beginn < %s ORDER BY beginn",
+        zeilen = db.execute("SELECT titel, beginn, ganztags FROM termine WHERE aktiv AND beginn >= %s AND beginn < %s "
+                            "AND NOT woechentlich AND NOT monatlich ORDER BY beginn",   # 14.12.2026 Alex: Wiederkehrendes laeuft nebenher, nicht in der Liste
                             (a, b)).fetchall()
     if not zeilen:
-        return {"ok": True, "anzahl": 0, "text": f"Für {name} ist nichts eingetragen."}
+        return {"ok": True, "anzahl": 0, "text": (f"Am {name[4:]} ist nichts eingetragen." if name.startswith("den ") and name[4:] not in MONATE else f"Für {name} ist nichts eingetragen.")}
     teile = [f"{t}: {sprechen(s, g)}" for t, s, g in zeilen]
     kopf = ("im " + name[4:] if name[4:] in MONATE else "am " + name[4:]) if name.startswith("den ") else ("für " + name if name.startswith("die ") else name)
     return {"ok": True, "anzahl": len(zeilen), "text": f"Termine {kopf}: " + "; ".join(teile) + "."}
@@ -201,7 +302,8 @@ def _befehl(daten):
     try:
         if aktion == "eintragen":
             return eintragen(daten.get("titel"), daten.get("datum"), daten.get("uhrzeit"), daten.get("erinnerung_minuten"),
-                             daten.get("jaehrlich") or "geburtstag" in (daten.get("titel") or "").lower())
+                             daten.get("jaehrlich") or "geburtstag" in (daten.get("titel") or "").lower(),
+                             woechentlich=daten.get("woechentlich"), monatlich=daten.get("monatlich"))
         if aktion == "liste":
             return liste(daten.get("zeitraum"))
         if aktion == "abschalten":
@@ -221,6 +323,24 @@ def weiterschieben():
             e = None if erinnerung is None else b + (erinnerung - beginn)
             db.execute("UPDATE termine SET beginn = %s, erinnerung = %s, erinnert = false WHERE id = %s", (b, e, nr))
             print(f"Jaehrlicher Termin {nr} weitergeschoben: {titel} -> {b.date()}", flush=True)
+        # 13.12.2026 (Alex: "Muelltonne dienstags erinnern ja"): woechentliche Termine um 7 Tage weiter
+        for nr, titel, beginn, erinnerung in db.execute("SELECT id, titel, beginn, erinnerung FROM termine WHERE aktiv AND woechentlich AND beginn < %s", (heute,)).fetchall():
+            b = beginn.astimezone(ZONE)
+            while b < heute:
+                b = b + timedelta(days=7)
+            e = None if erinnerung is None else b + (erinnerung - beginn)
+            db.execute("UPDATE termine SET beginn = %s, erinnerung = %s, erinnert = false WHERE id = %s", (b, e, nr))
+            print(f"Woechentlicher Termin {nr} weitergeschoben: {titel} -> {b.date()}", flush=True)
+        for nr, titel, beginn, erinnerung in db.execute("SELECT id, titel, beginn, erinnerung FROM termine WHERE aktiv AND monatlich AND beginn < %s", (heute,)).fetchall():
+            b = beginn.astimezone(ZONE)
+            tag = b.day
+            while b < heute:
+                j, m = (b.year + 1, 1) if b.month == 12 else (b.year, b.month + 1)
+                letzter = (datetime(j + (m == 12), m % 12 + 1, 1, tzinfo=ZONE) - timedelta(days=1)).day
+                b = b.replace(year=j, month=m, day=min(tag, letzter))
+            e = None if erinnerung is None else b + (erinnerung - beginn)
+            db.execute("UPDATE termine SET beginn = %s, erinnerung = %s, erinnert = false WHERE id = %s", (b, e, nr))
+            print(f"Monatlicher Termin {nr} weitergeschoben: {titel} -> {b.date()}", flush=True)
 
 
 def erinnern_schleife():
@@ -265,6 +385,10 @@ def zeitraum_aus_satz(text):
     for name in WOCHENTAGE:
         if re.search(rf"\b{name}\b", s):
             return name
+    for i, monat in enumerate(MONATE):   # "9. Januar" ist ein Tag, nicht der ganze Monat (12.12.2026)
+        m = re.search(rf"\b(\d{{1,2}})\.?\s*{monat.lower()}\b", s) or (i == 2 and re.search(r"\b(\d{1,2})\.?\s*maerz\b", s))
+        if m:
+            return f"{int(m[1])}.{i + 1}." + (re.search(r"\b(20\d\d)\b", s)[1] if re.search(r"\b(20\d\d)\b", s) else "")
     for monat in MONATE:
         if re.search(rf"\b{monat.lower()}\b", s):
             return monat.lower()

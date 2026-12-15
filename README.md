@@ -35,7 +35,7 @@ is planned and will be published here.
 | `proxy/` | `termine.py` – local calendar with spoken reminders. `gedaechtnis_proxy.py` – sits between Home Assistant and Ollama. Retrieves fitting memories, learns new personal facts (with a strict filter), handles conversation mode, music and front-door requests, internet search fallback via SearXNG. `jarvis.py` – small CLI to add/search memories. `taegliche_erinnerung.py` – optional daily reminder that keeps nudging until confirmed. |
 | `chat/` | Text chat page with projects, history, cross-project lookup and local dictation (see [chat/README.md](chat/README.md), German). |
 | `database/` | `docker-compose.yml` for PostgreSQL with pgvector and `schema.sql` (structure only, no data). |
-| `homeassistant/` | Kitchen timer with room choice, Spotify "music on", doorbell announcement, "show me the front door" voice command, helper scripts for the LLM. |
+| `homeassistant/` | Up to three named timers with room choice (`timer.yaml`), Spotify "music on", doorbell announcement, "show me the front door" voice command, helper scripts for the LLM. |
 | `ohr/` | The "ear": `ohr.py` sits in front of Whisper (Wyoming protocol), computes a voice fingerprint per utterance and reports it to the proxy. `ohr.service` is an example unit. |
 | `evaluation/` | With/without-memory comparison test: `vergleichstest.py` asks the same questions twice (same model, same rules, only the memories differ), `bewertungsseite.py` builds a blind A/B rating page. Your own questions stay private; `fragen.beispiel.json` shows the format. |
 | `windows/` | `klingel_waechter.ps1` – opens the doorbell camera window in the foreground when someone rings (outbound polling only, no open port). `fertig_hook.ps1` – small sound hook. |

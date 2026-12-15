@@ -1,0 +1,280 @@
+# Timer fuer Jarvis: bis zu drei gleichzeitig, mit Namen, in Minuten oder Stunden.
+# Als Paket einbinden (configuration.yaml):
+#   homeassistant:
+#     packages:
+#       jarvis_timer: !include timer.yaml
+# Anpassen: notify.*, assist_satellite.* und CHANGE-ME (Webhook-ID; Geraete-ID des Kuechen-Satelliten).
+# Beispiele: "Timer fuer 20 Minuten fuer die Nudeln", "Timer fuer drei Stunden", "Wie lange laeuft der Timer noch?"
+
+timer:
+  kuechentimer:
+    name: Küchentimer
+    restore: true
+  timer_2:
+    name: Timer 2
+    restore: true
+  timer_3:
+    name: Timer 3
+    restore: true
+input_text:
+  kuechentimer_ort:
+    name: Timer 1 Ansageort
+    max: 40
+  timer_2_ort:
+    name: Timer 2 Ansageort
+    max: 40
+  timer_3_ort:
+    name: Timer 3 Ansageort
+    max: 40
+  timer_1_name:
+    name: Timer 1 Name
+    max: 40
+  timer_2_name:
+    name: Timer 2 Name
+    max: 40
+  timer_3_name:
+    name: Timer 3 Name
+    max: 40
+  neuer_timer_name:
+    name: Neuer Timer Name
+    max: 40
+    initial: ''
+input_number:
+  neuer_timer_stunden:
+    name: Neuer Timer Stunden
+    min: 0
+    max: 24
+    step: 1
+    mode: box
+  neuer_timer_minuten:
+    name: Neuer Timer Minuten
+    min: 0
+    max: 59
+    step: 1
+    mode: box
+script:
+  jarvis_timer:
+    alias: Jarvis Timer starten
+    description: Startet einen Timer (bis zu drei gleichzeitig, der erste freie wird genommen). Nutze dieses Werkzeug immer, wenn Alex einen Timer stellen möchte, zum Beispiel "Timer auf 10 Minuten". Wenn der Timer abläuft, sagt der Echo am gewählten Ort Bescheid (Standard am PC; sagt Alex in der Küche oder im Bad, das Feld ort setzen). Bestätige danach nur kurz, zum Beispiel "Timer läuft, 10 Minuten." Sagt Alex, wofuer der Timer ist ("fuer die Nudeln"), das Feld name setzen.
+    mode: queued
+    fields:
+      minuten:
+        name: Minuten
+        description: Wie viele Minuten der Timer laufen soll, zum Beispiel 10
+        required: true
+        selector:
+          number:
+            min: 0.5
+            max: 1440
+            step: 0.5
+      ort:
+        name: Ort
+        description: Wo der Timer am Ende ansagen soll. kueche (Küchen-Echo), studio (am PC von Alex) oder bad (Badezimmer). Ohne Angabe studio.
+        required: false
+        selector:
+          select:
+            options:
+            - kueche
+            - studio
+            - bad
+      name:
+        name: Name
+        description: Optionaler Name des Timers, zum Beispiel Nudeln oder Braten
+        required: false
+        selector:
+          text: {}
+    sequence:
+    - variables:
+        frei: '{{ ["timer.kuechentimer", "timer.timer_2", "timer.timer_3"] | select(''is_state'', ''idle'') | list | first | default('''') }}'
+        ortwert: '{{ ort if ort in [''kueche'', ''studio'', ''bad''] else ''studio'' }}'
+    - if:
+      - condition: template
+        value_template: '{{ frei == '''' }}'
+      then:
+      - stop: Alle drei Timer laufen schon.
+    - action: input_text.set_value
+      target:
+        entity_id: '{{ {"timer.kuechentimer": "input_text.kuechentimer_ort", "timer.timer_2": "input_text.timer_2_ort", "timer.timer_3": "input_text.timer_3_ort"}[frei] }}'
+      data:
+        value: '{{ ortwert }}'
+    - action: input_text.set_value
+      target:
+        entity_id: '{{ {"timer.kuechentimer": "input_text.timer_1_name", "timer.timer_2": "input_text.timer_2_name", "timer.timer_3": "input_text.timer_3_name"}[frei] }}'
+      data:
+        value: '{{ (name | default('''') | string | trim)[:40] if (name | default('''') | string | trim) else {"timer.kuechentimer": "Timer 1", "timer.timer_2": "Timer 2", "timer.timer_3": "Timer 3"}[frei] }}'
+    - action: timer.start
+      target:
+        entity_id: '{{ frei }}'
+      data:
+        duration: '{{ ((minuten | float(0)) * 60) | int }}'
+  jarvis_timer_stopp:
+    alias: Jarvis Timer stoppen
+    description: Stoppt alle laufenden Timer. Nutze dieses Werkzeug, wenn Alex sagt "Timer stopp", "Timer abbrechen" oder "Timer aus". Bestätige danach nur kurz.
+    mode: single
+    sequence:
+    - action: timer.cancel
+      target:
+        entity_id:
+        - timer.kuechentimer
+        - timer.timer_2
+        - timer.timer_3
+  timer_von_hand:
+    alias: Timer von Hand starten
+    description: '14.12.2026: startet einen Timer mit den Feldern der Timer-Seite'
+    mode: queued
+    icon: mdi:play-circle-outline
+    sequence:
+    - variables:
+        m: '{{ (states(''input_number.neuer_timer_stunden'') | float(0)) * 60 + (states(''input_number.neuer_timer_minuten'') | float(0)) }}'
+    - condition: template
+      value_template: '{{ m > 0 }}'
+    - action: script.jarvis_timer
+      data:
+        minuten: '{{ m }}'
+        name: '{{ states(''input_text.neuer_timer_name'') | trim }}'
+        ort: studio
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.neuer_timer_name
+      data:
+        value: ''
+automation:
+- id: kuechentimer_start
+  alias: Küchentimer starten (Sprache)
+  mode: queued
+  trigger:
+  - platform: webhook
+    webhook_id: timer-CHANGE-ME
+    allowed_methods:
+    - POST
+    local_only: true
+  - platform: conversation
+    command:
+    - '[hey] [jarvis|javis] [kannst du] [bitte] [mal] (stell|stelle|setz|setze|starte|start|mach) [mir] [bitte] [mal] [einen|den] (timer|küchentimer) (auf|für|über|von) {minuten} (minute|minuten) [in der küche|in die küche|im studio|ins studio|im keller|in den keller|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]'
+    - '[hey] [jarvis|javis] [einen] (timer|küchentimer) [auf|für|über|von] {minuten} (minute|minuten) [in der küche|in die küche|im studio|ins studio|im keller|in den keller|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]'
+    - '[hey] [jarvis|javis] {minuten} (minute|minuten) (timer|küchentimer) [in der küche|in die küche|im studio|ins studio|im keller|in den keller|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]'
+  variables:
+    roh: '{{ trigger.slots.minuten if trigger.platform == ''conversation'' else (trigger.json.minuten if trigger.json is defined else 0) }}'
+    ort: '{% set t = (trigger.sentence if trigger.platform == ''conversation'' else ((trigger.json.ort if trigger.json is defined and trigger.json.ort is defined else '''') | string)) | lower %}{% if ''küche'' in t or ''kueche'' in t %}kueche{% elif ''bad'' in t %}bad{% else %}studio{% endif %}'
+    minuten: '{% set w = {''ein'':1,''eine'':1,''einer'':1,''zwei'':2,''drei'':3,''vier'':4,''fünf'':5,''sechs'':6,''sieben'':7,''acht'':8,''neun'':9,''zehn'':10,''elf'':11,''zwölf'':12,''dreizehn'':13,''vierzehn'':14,''fünfzehn'':15,''sechzehn'':16,''siebzehn'':17,''achtzehn'':18,''neunzehn'':19,''zwanzig'':20,''fünfundzwanzig'':25,''dreißig'':30,''fünfunddreißig'':35,''vierzig'':40,''fünfundvierzig'':45,''fünfzig'':50,''fünfundfünfzig'':55,''sechzig'':60,''neunzig'':90,''halbe'':0.5} %}{% set t = (roh | string | lower | trim | replace('','', ''.'')) %}{{ (t | float(0)) if (t | float(0)) > 0 else w.get(t, 0) }}'
+  action:
+  - if:
+    - condition: template
+      value_template: '{{ minuten | float(0) > 0 }}'
+    then:
+    - action: script.jarvis_timer
+      data:
+        minuten: '{{ minuten }}'
+        ort: '{{ ort }}'
+    - set_conversation_response: Timer läuft, {{ minuten | float | round(1) | string | replace('.0', '') | replace('.', ',') }} Minuten{{ ', Ansage in der Küche' if ort == 'kueche' else (', Ansage im Bad' if ort == 'bad' else '') }}.
+    else:
+    - set_conversation_response: Wie viele Minuten soll der Timer laufen?
+- id: kuechentimer_stopp
+  alias: Küchentimer stoppen (Sprache)
+  trigger:
+  - platform: conversation
+    command:
+    - '[hey] [jarvis|javis] [den] (timer|küchentimer) (stopp|stoppen|aus|abbrechen|beenden|löschen) [bitte]'
+    - '[hey] [jarvis|javis] [bitte] (stopp|stoppe|beende|lösch|lösche) [bitte] [den] (timer|küchentimer)'
+    - '[hey] [jarvis|javis] brich [den] (timer|küchentimer) ab'
+  action:
+  - action: script.jarvis_timer_stopp
+  - set_conversation_response: Timer gestoppt.
+- id: timer_stunden_sprache
+  alias: Timer in Stunden starten (Sprache)
+  description: '14.12.2026: Timer fuer 1 bis 12 Stunden, z. B. Braten'
+  triggers:
+  - trigger: conversation
+    command:
+    - '[hey] [jarvis|javis] [kannst du] [bitte] [mal] (stell|stelle|setz|setze|starte|start|mach|still|stil|stiel|schell|tell) [mir] [bitte] [mal] [einen|den] (timer|küchentimer) (auf|für|über|von) {stunden} (stunde|stunden) [in der küche|in die küche|im studio|ins studio|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]'
+    - '[hey] [jarvis|javis] [einen] (timer|küchentimer) [auf|für|über|von] {stunden} (stunde|stunden) [in der küche|in die küche|im studio|ins studio|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]'
+    - '[hey] [jarvis|javis] {stunden} (stunde|stunden) (timer|küchentimer) [in der küche|in die küche|im studio|ins studio|im bad|ins bad|im badezimmer|ins badezimmer] [bitte]'
+  actions:
+  - if:
+    - condition: template
+      value_template: '{{ 0 < stunden | float(0) <= 24 }}'
+    then:
+    - action: script.jarvis_timer
+      data:
+        minuten: '{{ (stunden | float * 60) | int }}'
+        ort: '{{ ort }}'
+    - set_conversation_response: Timer läuft, {{ stunden | float | round(1) | string | replace('.0', '') | replace('.', ',') }} {{ 'Stunde' if stunden | float == 1 else 'Stunden' }}{{ ', Ansage in der Küche' if ort == 'kueche' else (', Ansage im Bad' if ort == 'bad' else '') }}.
+    else:
+    - set_conversation_response: Wie viele Stunden soll der Timer laufen?
+  mode: queued
+  variables:
+    ort: '{% set t = trigger.sentence | lower %}{% if ''küche'' in t %}kueche{% elif ''bad'' in t %}bad{% elif trigger.device_id == ''CHANGE-ME-geraete-id-kuechen-satellit'' %}kueche{% else %}studio{% endif %}'
+    stunden: '{% set w = {''ein'':1,''eine'':1,''einer'':1,''zwei'':2,''drei'':3,''vier'':4,''fünf'':5,''sechs'':6,''sieben'':7,''acht'':8,''neun'':9,''zehn'':10,''elf'':11,''zwölf'':12,''anderthalb'':1.5,''eineinhalb'':1.5,''halbe'':0.5} %}{% set t = (trigger.slots.stunden | string | lower | trim | replace('','', ''.'')) %}{{ (t | float(0)) if (t | float(0)) > 0 else w.get(t, 0) }}'
+- id: timer_mit_namen_sprache
+  alias: Timer mit Namen starten (Sprache)
+  description: '14.12.2026: z. B. ''Timer fuer 20 Minuten fuer die Nudeln'''
+  triggers:
+  - trigger: conversation
+    command:
+    - '[hey] [jarvis|javis] [kannst du] [bitte] [mal] (stell|stelle|setz|setze|starte|start|mach|still|stil|stiel|schell|tell) [mir] [bitte] [mal] [einen|den] (timer|küchentimer) (auf|für|über|von) {zahl} (minute|minuten|stunde|stunden) (für|fürs|zum|zur|zu|wegen) [die|den|das|dem|der|meine|meinen] {name}'
+    - '[hey] [jarvis|javis] [einen] (timer|küchentimer) [auf|für|über|von] {zahl} (minute|minuten|stunde|stunden) (für|fürs|zum|zur|zu|wegen) [die|den|das|dem|der|meine|meinen] {name}'
+    - '[hey] [jarvis|javis] (stell|stelle|setz|setze|starte|start|mach|still|stil|stiel|schell|tell) [mir] [bitte] [mal] [einen|den] (timer|küchentimer) (für|fürs|zum|zur|zu|wegen) [die|den|das|dem|der|meine|meinen] {name} (auf|für|über|von) {zahl} (minute|minuten|stunde|stunden) [bitte]'
+  actions:
+  - if:
+    - condition: template
+      value_template: '{{ 0 < minuten | float(0) <= 1440 }}'
+    then:
+    - action: script.jarvis_timer
+      data:
+        minuten: '{{ minuten }}'
+        name: '{{ name }}'
+        ort: studio
+    - set_conversation_response: '{% set m = minuten | float %}Timer {{ name }} läuft, {% if m >= 60 and m % 60 == 0 %}{{ (m / 60) | int }} {{ ''Stunde'' if m == 60 else ''Stunden'' }}{% else %}{{ m | round(1) | string | replace(''.0'', '''') | replace(''.'', '','') }} Minuten{% endif %}.'
+    else:
+    - set_conversation_response: Wie lange soll der Timer laufen?
+  mode: queued
+  variables:
+    minuten: '{% set w = {''ein'':1,''eine'':1,''einer'':1,''zwei'':2,''drei'':3,''vier'':4,''fünf'':5,''sechs'':6,''sieben'':7,''acht'':8,''neun'':9,''zehn'':10,''elf'':11,''zwölf'':12,''fünfzehn'':15,''zwanzig'':20,''fünfundzwanzig'':25,''dreißig'':30,''vierzig'':40,''fünfundvierzig'':45,''fünfzig'':50,''sechzig'':60,''neunzig'':90,''anderthalb'':1.5,''eineinhalb'':1.5,''halbe'':0.5} %}{% set t = (trigger.slots.zahl | string | lower | trim | replace('','', ''.'')) %}{% set z = (t | float(0)) if (t | float(0)) > 0 else w.get(t, 0) %}{{ z * 60 if ''stunde'' in (trigger.sentence | lower) else z }}'
+    name: '{% set n = (trigger.slots.name | string | trim | replace('' bitte'', '''') | replace(''.'', '''')) %}{{ n[:1] | upper ~ n[1:40] }}'
+- id: timer_restzeit_alle
+  alias: Timer Restzeit, alle Timer (Sprache)
+  description: Kennt bis zu drei Timer, Namen und Stunden
+  triggers:
+  - trigger: conversation
+    command:
+    - '[hey] [jarvis|javis] wie lange (läuft|dauert|geht|laufen|dauern) [der|die] (timer|küchentimer) noch'
+    - '[hey] [jarvis|javis] wie viel zeit (hat|bleibt|braucht|haben) [der|die] (timer|küchentimer) noch'
+  actions:
+  - set_conversation_response: '{% set namen = {"timer.kuechentimer": "input_text.timer_1_name", "timer.timer_2": "input_text.timer_2_name", "timer.timer_3": "input_text.timer_3_name"} %}{% set liste = ["timer.kuechentimer", "timer.timer_2", "timer.timer_3"] | reject(''is_state'', ''idle'') | list %}{% if liste | count == 0 %}Es läuft gerade kein Timer.{% else %}{% for e in liste %}{% set nm = states(namen[e]) %}{% if is_state(e, ''paused'') %}{{ nm }} ist angehalten. {% else %}{% set s = ((as_datetime(state_attr(e, ''finishes_at'')) - now()).total_seconds()) | int %}{% set h = s // 3600 %}{% set m = (s % 3600) // 60 %}{% set r = s % 60 %}{{ nm }}: noch {% if h > 0 %}{{ h }} {{ ''Stunde'' if h == 1 else ''Stunden'' }}{{ '' und '' if m > 0 else '''' }}{% endif %}{% if m > 0 %}{{ m }} {{ ''Minute'' if m == 1 else ''Minuten'' }}{% endif %}{% if h == 0 and m < 5 %}{{ '' und '' if m > 0 else '''' }}{{ r }} Sekunden{% endif %}. {% endif %}{% endfor %}{% endif %}'
+- id: timer_abgelaufen
+  alias: Timer abgelaufen (Ansage PC, Küche oder Bad)
+  description: Sagt den Timernamen an
+  triggers:
+  - trigger: event
+    event_type: timer.finished
+    event_data:
+      entity_id: timer.kuechentimer
+  - trigger: event
+    event_type: timer.finished
+    event_data:
+      entity_id: timer.timer_2
+  - trigger: event
+    event_type: timer.finished
+    event_data:
+      entity_id: timer.timer_3
+  actions:
+  - if:
+    - condition: template
+      value_template: '{{ ortwert in [''kueche'', ''bad''] }}'
+    then:
+    - action: notify.send_message
+      target:
+        entity_id: '{{ {''kueche'': ''notify.kuche_echo_sprechen'', ''bad'': ''notify.badezimmer_sprechen''}[ortwert] }}'
+      data:
+        message: '{{ text }}'
+    else:
+    - action: assist_satellite.announce
+      target:
+        entity_id: assist_satellite.pc_satellit
+      data:
+        message: '{{ text }}'
+        preannounce: true
+  mode: queued
+  variables:
+    ortwert: '{{ states({"timer.kuechentimer": "input_text.kuechentimer_ort", "timer.timer_2": "input_text.timer_2_ort", "timer.timer_3": "input_text.timer_3_ort"}[trigger.event.data.entity_id]) }}'
+    text: '{% set n = states({"timer.kuechentimer": "input_text.timer_1_name", "timer.timer_2": "input_text.timer_2_name", "timer.timer_3": "input_text.timer_3_name"}[trigger.event.data.entity_id]) %}{{ ''Der Timer ist abgelaufen.'' if n.startswith(''Timer '') else ''Der Timer '' ~ n ~ '' ist abgelaufen.'' }}'

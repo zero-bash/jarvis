@@ -11,7 +11,7 @@ Jarvis arbeitet als **Vorschalter vor einer großen KI**. Das kleine lokale Mode
 Für Home Assistant gibt es bereits offizielle Integrationen großer Anbieter. Dort trägt man den API-Schlüssel ein, und jede Frage geht hinaus und wird bezahlt. Diese Integrationen haben keine Weiche, kein lokales Gedächtnis und keinen Ja/Nein-Knopf. Geplant ist, den Mittler später als **installierbaren Baustein** anzubieten: Schlüssel eintragen, Anbieter wählen, fertig. Gedächtnis und Regeln bleiben gleich, der Anbieter ist austauschbar. So können andere ihn nachrüsten, ohne an der Konsole zu basteln.
 
 ## 2026-12-15 – Zweite Grafikkarte, neue Stimme, Traumphase
-Der Code zu Wikipedia, Gastrolle, Timern und Traumphase folgt mit einem späteren Abgleich.
+Der Code dazu ist enthalten: `proxy/gedaechtnis_proxy.py` (Wikipedia, Werkliste, Gastrolle), `proxy/traumphase.py`, `proxy/freie_termine.py`, `homeassistant/timer.yaml`. Neue Tabellen: `database/ergaenzung.sql` nach `schema.sql` einspielen.
 
 - **Zweite Grafikkarte:** Whisper läuft jetzt auf einer gebrauchten GTX 1060 (6 GB) in einem eigenen Container. Auf der RTX 3060 ist dadurch Platz für die Stimme Qwen3-TTS. Minimum und Komfort stehen in der README.
 - **Neue Stimme:** Qwen3-TTS klingt natürlicher, der erste Ton kommt nach 0,24 s statt 0,07 s. Die alte Stimme bleibt als Reserve.

@@ -1,6 +1,6 @@
 # Die Traumphase: Das Gedächtnis prüft sich nachts selbst
 
-Stand: 15.12.2026. Erfahrungsbericht nach der ersten Nacht. Der Code folgt mit einem späteren Abgleich.
+Stand: 15.12.2026. Erfahrungsbericht nach der ersten Nacht. Code: [`proxy/traumphase.py`](../proxy/traumphase.py), Tabellen: [`database/ergaenzung.sql`](../database/ergaenzung.sql).
 
 Einmal pro Nacht sieht das lokale Sprachmodell das Gedächtnis durch. Es macht nur **Vorschläge** und ändert nichts selbst. Alles läuft zu Hause.
 

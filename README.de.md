@@ -35,7 +35,7 @@ Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier verö
 | `proxy/` | `termine.py` – lokaler Kalender mit Erinnerungs-Ansage. `gedaechtnis_proxy.py` – sitzt zwischen Home Assistant und Ollama. Sucht passende Erinnerungen, lernt neue persönliche Tatsachen (mit strengem Filter), kümmert sich um den Gesprächsmodus, Musik- und Haustür-Wünsche und sucht bei Wissensfragen über SearXNG im Internet. `jarvis.py` – kleines Werkzeug zum Merken und Suchen von Erinnerungen. `taegliche_erinnerung.py` – optionale tägliche Erinnerung, die nachhakt, bis sie bestätigt ist. |
 | `chat/` | Text-Chatseite mit Projekten, Verlauf, Blick in andere Projekte und lokalem Diktieren (siehe [chat/README.md](chat/README.md)). |
 | `database/` | `docker-compose.yml` für PostgreSQL mit pgvector und `schema.sql` (nur der Aufbau, keine Daten). |
-| `homeassistant/` | Küchentimer mit Ortswahl, Spotify „Musik an“, Klingel-Ansage, Sprachbefehl „Zeig mir die Haustür“, Hilfsskripte für das Sprachmodell. |
+| `homeassistant/` | Bis zu drei Timer mit Namen und Ortswahl (`timer.yaml`), Spotify „Musik an“, Klingel-Ansage, Sprachbefehl „Zeig mir die Haustür“, Hilfsskripte für das Sprachmodell. |
 | `windows/` | `klingel_waechter.ps1` – holt beim Klingeln das Kamerafenster nach vorn (fragt nur selbst nach, kein offener Port). `fertig_hook.ps1` – kleiner Ton-Hinweis. |
 | `pruefung/` | `jarvis-check` – Morgencheck aller Bausteine mit ✅/❌, `jarvis-check-melden` – schickt die Kurzfassung zur Ansage an Home Assistant, `update-stand` – notiert täglich offene Updates (installiert nichts). |
 
