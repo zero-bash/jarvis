@@ -172,6 +172,12 @@ The project is meant to work on a **normal budget**. At this point, cards with 2
 
 The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md). Field reports (German): [low-cost kitchen satellite with the Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md) and [the nightly "dream phase"](docs/TRAUMPHASE.md).
 
+## Who builds this
+
+**Idea and direction: Zero. Built together with Claude, an AI by Anthropic.**
+
+Zero sets the direction, tests everything in daily life and makes every decision. Claude does the implementation: code, tests, debugging and this description.
+We say so on purpose, because it is more than "made with AI": many of the solutions came out of the conversation between the two.
 
 ## Join in
 
