@@ -55,6 +55,13 @@ Aus dem Änderungsprotokoll lassen sich ohne Zusatzaufwand ablesen: Entwicklungs
 
 ## Zum Nachbauen
 
+Fertige Dateien zum Übernehmen:
+
+- [windows/sag.ps1](../windows/sag.ps1): Vorlesen am PC über einen Wyoming-Sprachserver. Oben Adressen anpassen.
+- [vorlagen/MEMORY-beispiel.md](vorlagen/MEMORY-beispiel.md): Inhaltsverzeichnis der Merkdateien (Claude Code liest es zu Beginn jeder Sitzung). Die Regel „nach jeder Antwort sag.ps1 starten“ steht dort, so kommt das Vorlesen zustande.
+- [vorlagen/merkdatei-beispiel.md](vorlagen/merkdatei-beispiel.md): eine Merkdatei mit Regel, Grund und Anwendung.
+- [vorlagen/aenderungsprotokoll-beispiel.md](vorlagen/aenderungsprotokoll-beispiel.md): so sieht ein Protokolleintrag aus, auch mit Fehler und Lehre.
+
 Was wir benutzen (alles mit normaler Hardware, ohne Spezialwissen über KI):
 
 1. **KI mit Werkzeugzugriff:** Claude Code (Desktop-App) auf dem eigenen PC. Sie darf Dateien lesen und schreiben und Befehle ausführen, aber nur innerhalb klarer Grenzen (siehe 5).

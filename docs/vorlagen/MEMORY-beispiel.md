@@ -1,0 +1,4 @@
+- [Sicherheit vor Effizienz](sicherheit-vor-effizienz.md) — Grundregel; Sicherung, Protokoll, Go im Chat
+- [Vorlesen am PC](vorlesen-am-pc.md) — nach jeder Antwort sag.ps1 im Hintergrund mit dem Antworttext starten
+- [Projektstand](projektstand.md) — morgens zuerst den Projektstand lesen, dann begrüßen; nie nachfragen, was gestern war
+- [Ein Befehl nach dem anderen](ein-befehl.md) — Befehle für den Menschen einzeln, zum Kopieren, ohne Platzhalter
