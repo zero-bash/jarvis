@@ -173,6 +173,7 @@ Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.m
 
 Zero gibt die Richtung vor, prüft im Alltag und trifft jede Entscheidung. Claude setzt um: Code, Tests, Fehlersuche und diese Beschreibung.
 Wir schreiben das bewusst hin, weil es mehr ist als „mit KI gemacht“: Viele Lösungen sind im Gespräch zwischen beiden entstanden.
+Wie diese Zusammenarbeit praktisch funktioniert und wie man sie nachbauen kann: [Arbeitsweise zwischen Mensch und KI](docs/ARBEITSWEISE.md).
 
 ## Mitmachen
 

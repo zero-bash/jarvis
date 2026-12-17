@@ -178,6 +178,7 @@ The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md). Field repo
 
 Zero sets the direction, tests everything in daily life and makes every decision. Claude does the implementation: code, tests, debugging and this description.
 We say so on purpose, because it is more than "made with AI": many of the solutions came out of the conversation between the two.
+How this collaboration works in practice and how to set it up yourself (German): [How human and AI work together](docs/ARBEITSWEISE.md).
 
 ## Join in
 
