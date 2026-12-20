@@ -16,7 +16,11 @@ Die folgenden Punkte laufen bei uns. Im Repository liegen davon bisher die drei 
 
 ### Eine zweite KI am selben Gedächtnis
 - **Automatisches Nachschlagen:** Arbeitet der Nutzer am PC mit einer großen KI, legt ein kleines Programm bei jeder Nachricht bis zu fünf passende Erinnerungen dazu, nur lesend. *Warum:* In langen Gesprächen wird der ältere Teil zusammengefasst, Einzelheiten gehen verloren, und die KI reimt sich den Rest zusammen. Jetzt sieht sie nach, statt zu raten ([Bericht](docs/FREMD-KI.md), [Vorlage](fremd-ki/)).
+- **Liste zum Nachsehen:** Auf dem eigenen PC steht zu jeder Nachricht, welche Einträge mitgegangen sind.
 - **Offen gesagt:** Diese Einträge verlassen das Haus. Die Vorlage lässt deshalb alles weg, was als privat markiert ist.
+
+### Ausblick
+- **Vom Gedächtnis zum Lebensassistenten:** Konzept, wie ein früh gefülltes Erfahrungsgedächtnis Menschen später helfen könnte, deren eigenes nachlässt. Mit Anforderungen, offenen Fragen und Grenzen, noch nicht gebaut ([Konzept](docs/LEBENSASSISTENT.md)).
 
 ### Der Türwächter: die Anlage passt auf
 - **Tür-Überwachung per Funk:** Ein Türkontakt am Router meldet, wenn die Haustür eines Angehörigen aufgeht. Nachts klingelt ein Haustelefon, am Tag kommt eine stille Nachricht. Ohne Kamera und ohne Cloud-Dienst für die Erkennung ([Bericht](docs/TUERWAECHTER.md)).

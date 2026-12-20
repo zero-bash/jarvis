@@ -38,6 +38,18 @@ Der Gedanke dahinter: **Das Gedächtnis gehört dem Menschen, nicht dem Modell.*
                    └───────────────┘
 ```
 
+## Wer ist wofür zuständig?
+
+| Ebene | Aufgabe |
+|---|---|
+| Lokale KI (Jarvis) | Licht, Musik, Meldungen, Sicherheit, Sprache und das Gedächtnis. Das läuft im Haus. |
+| Große KI | schwere Fragen, Fehlersuche, Vorschläge für Code |
+| Mensch | gibt die Richtung vor, prüft und gibt Änderungen frei |
+
+Ein eigenes Modell auf dem Niveau der großen ist mit einer bezahlbaren Grafikkarte nicht zu machen. Diese Aufteilung braucht es auch nicht: Das kleine Modell muss nicht alles können. Es muss zuverlässig schalten und wissen, wann Hilfe gebraucht wird. Das Sprachmodell lässt sich auf beiden Seiten austauschen, das Gedächtnis bleibt.
+
+Offen gesagt: Bei uns hat die große KI für Einrichtung und Wartung auch Zugang zu den Servern. Dort begrenzt sie eine feste Absprache, erst fragen, dann ändern, und nicht die Technik. Wer das strenger möchte, gibt diesen Zugang nicht.
+
 ## Weg 1: Jarvis fragt die große KI
 
 Das lokale Modell bleibt zuständig. Nur schwere Technikfragen reicht der *Mittler* (`proxy/mittler.py`) weiter. Hinaus geht allein die Frage, **nichts aus dem Gedächtnis**.
@@ -79,6 +91,7 @@ Die Grenze: Gefunden wird nur, was vorher im Gedächtnis gespeichert wurde. Das 
 | Sperren | Als privat markierte Einträge bleiben in der Vorlage zu Hause, ebenso einzeln gesperrte |
 | Keine Befehle | Die Treffer sind ausdrücklich als Hintergrund gekennzeichnet, nicht als Anweisung |
 | Ausfall | Ist der Server nicht erreichbar, geht die Nachricht nach wenigen Sekunden ohne Treffer durch |
+| Nachsehen | Eine Liste auf dem eigenen PC zeigt zu jeder Nachricht, welche Einträge mitgegangen sind (`was-die-ki-bekam.txt`) |
 | Abschalten | Einen Eintrag in den Einstellungen entfernen, fertig |
 
 ## Der ehrliche Teil

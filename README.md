@@ -176,7 +176,7 @@ The project is meant to work on a **normal budget**. At this point, cards with 2
 4. `windows/`: adjust addresses at the top of the scripts.
 5. `ohr/` (optional): on the machine running Whisper, `pip install sherpa-onnx numpy wyoming`, download `wespeaker_en_voxceleb_resnet34.onnx` from the sherpa-onnx speaker-recognition release, move Whisper to `127.0.0.1:10302`, start `ohr.py` on port 10300. The proxy creates its `stimmen` table itself.
 
-The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md). Field reports (German): [low-cost kitchen satellite with the Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md), [the nightly "dream phase"](docs/TRAUMPHASE.md), [a second AI on the same memory](docs/FREMD-KI.md), [the door guard](docs/TUERWAECHTER.md) and [a Bluetooth speaker instead of an Echo](docs/BLUETOOTH-BOX.md).
+The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md). Field reports (German): [low-cost kitchen satellite with the Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md), [the nightly "dream phase"](docs/TRAUMPHASE.md), [a second AI on the same memory](docs/FREMD-KI.md), [the door guard](docs/TUERWAECHTER.md) and [a Bluetooth speaker instead of an Echo](docs/BLUETOOTH-BOX.md). Where this could lead: [from experience memory to life assistant](docs/LEBENSASSISTENT.md) (concept, German).
 
 ## Who builds this
 

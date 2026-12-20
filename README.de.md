@@ -171,7 +171,7 @@ Das Projekt soll mit einem **normalen Geldbeutel** funktionieren. Karten mit 24 
    durch einen eigenen langen Zufallswert ersetzen.
 4. `windows/`: Adressen oben in den Skripten anpassen.
 
-Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Erfahrungsberichte: [günstiger Küchen-Satellit mit dem Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md), [die Traumphase](docs/TRAUMPHASE.md), [eine zweite KI am selben Gedächtnis](docs/FREMD-KI.md), [der Türwächter](docs/TUERWAECHTER.md) und [Bluetooth-Box statt Echo](docs/BLUETOOTH-BOX.md).
+Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Erfahrungsberichte: [günstiger Küchen-Satellit mit dem Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md), [die Traumphase](docs/TRAUMPHASE.md), [eine zweite KI am selben Gedächtnis](docs/FREMD-KI.md), [der Türwächter](docs/TUERWAECHTER.md) und [Bluetooth-Box statt Echo](docs/BLUETOOTH-BOX.md). Wohin es gehen könnte: [vom Erfahrungsgedächtnis zum Lebensassistenten](docs/LEBENSASSISTENT.md) (Konzept).
 
 ## Wer das baut
 
