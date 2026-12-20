@@ -1,0 +1,16 @@
+[Unit]
+Description=Jarvis: Musik und Stimme an die Bluetooth-Box
+After=network-online.target bluetooth.service bluealsa.service
+Wants=network-online.target bluealsa.service
+
+[Service]
+User=jarvis
+ExecStart=/usr/bin/python3 -u /home/jarvis/boom/boom.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/home/jarvis/boom
+
+[Install]
+WantedBy=multi-user.target

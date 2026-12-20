@@ -60,6 +60,9 @@ Language of code comments and prompts: German (it is a German-speaking household
 - **Music by name**: "Spiel meine Playlist Crossover" finds the playlist among your own Spotify lists; "nächstes Lied", "weiter", "zurück" also mid-conversation; music ducks automatically while Jarvis listens
 - **Dates, appointments, birthdays**: such questions go to the personal memory and the calendar first, never to the internet first; unknown dates are asked for honestly instead of invented
 - **Sports and news**: fresh web search (recent hits only) with a no-fabrication guard: "Dazu finde ich nichts Gesichertes" when the hits don't back an answer
+- **Long-term memory for an external AI**: a small program links a large cloud AI to the memory at home. It automatically gets matching memories with every message, read-only and in small portions. An alternative for anyone who does not want to rely on the small local model alone ([report, German](docs/FREMD-KI.md))
+- **Door guard**: watches over a relative with a wireless door contact. At night a house phone rings, during the day a silent message is sent, plus a door log and a daily self-check. No camera ([report, German](docs/TUERWAECHTER.md))
+- **Cloud-free music in the workshop**: a Bluetooth speaker driven by the home server replaces the Echo. Faster, no command limit, no internet needed ([report, German](docs/BLUETOOTH-BOX.md))
 - **Reload instead of restart** (`pruefung/ha-neuladen`) and a **satellite watchdog** (`windows/klingel_waechter.ps1`)
 
 All changes with date and reason: [CHANGELOG.md](CHANGELOG.md) (German).
@@ -76,6 +79,9 @@ All changes with date and reason: [CHANGELOG.md](CHANGELOG.md) (German).
 | Speaker recognition (the ear) | ✅ running, thresholds still being tuned |
 | Chat page with dictation | ✅ stable |
 | Broker to a large AI, with a yes/no button for commands | ✅ checked on 2026-12-15, commands are read-only so far |
+| Second AI looks things up in the memory | ✅ running since 2026-12-19, benefit not yet measured |
+| Music via Bluetooth speaker | ✅ running since 2026-12-19, no long-term experience yet |
+| Door guard | ✅ running since 2026-12-19, no real night alarm with the new version yet |
 | Look-back and voice diary | ✅ checked on 2026-12-15 |
 | Dream phase with buttons for contradictions | ✅ running since 2026-12-15, only one night of experience so far |
 | Brain view (memories as a point cloud) | 🛠️ in progress |
@@ -170,7 +176,7 @@ The project is meant to work on a **normal budget**. At this point, cards with 2
 4. `windows/`: adjust addresses at the top of the scripts.
 5. `ohr/` (optional): on the machine running Whisper, `pip install sherpa-onnx numpy wyoming`, download `wespeaker_en_voxceleb_resnet34.onnx` from the sherpa-onnx speaker-recognition release, move Whisper to `127.0.0.1:10302`, start `ohr.py` on port 10300. The proxy creates its `stimmen` table itself.
 
-The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md). Field reports (German): [low-cost kitchen satellite with the Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md) and [the nightly "dream phase"](docs/TRAUMPHASE.md).
+The detailed step-by-step guide is in [INSTALL.en.md](INSTALL.en.md). Field reports (German): [low-cost kitchen satellite with the Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md), [the nightly "dream phase"](docs/TRAUMPHASE.md), [a second AI on the same memory](docs/FREMD-KI.md), [the door guard](docs/TUERWAECHTER.md) and [a Bluetooth speaker instead of an Echo](docs/BLUETOOTH-BOX.md).
 
 ## Who builds this
 

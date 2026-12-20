@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "perl /c/jarvis/fremd-ki/nachschlagen.pl",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

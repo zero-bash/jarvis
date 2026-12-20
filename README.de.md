@@ -56,6 +56,9 @@ Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier verö
 - **Musik per Name**: „Spiel meine Playlist Crossover“ sucht die Playlist in den eigenen Spotify-Listen; „nächstes Lied“, „weiter“, „zurück“ auch mitten im Gespräch; Musik wird beim Zuhören automatisch leiser
 - **Datum, Termine, Geburtstage**: Fragen dazu gehen zuerst ins eigene Gedächtnis und in den Kalender, nie zuerst ins Internet; unbekannte Daten werden ehrlich erfragt statt erfunden
 - **Sport und Nachrichten**: aktuelle Internetsuche (nur frische Treffer), mit Flunker-Sperre: „Dazu finde ich nichts Gesichertes“, wenn die Treffer es nicht belegen
+- **Langzeitgedächtnis für eine fremde KI**: Ein kleines Programm ist das Bindeglied zwischen einer großen KI aus der Cloud und dem Gedächtnis zu Hause. Sie bekommt zu jeder Nachricht passende Erinnerungen dazu, nur lesend und in kleiner Menge. Eine Alternative für alle, die sich nicht allein auf das kleine lokale Modell verlassen wollen ([Bericht](docs/FREMD-KI.md))
+- **Türwächter**: passt per Funk-Türkontakt auf einen Angehörigen auf. Nachts klingelt ein Haustelefon, am Tag kommt eine stille Nachricht, dazu Türprotokoll und tägliche Selbstprüfung. Ohne Kamera ([Bericht](docs/TUERWAECHTER.md))
+- **Musik ohne Cloud in der Werkstatt**: Eine Bluetooth-Box am eigenen Server ersetzt den Echo. Schneller, ohne Befehlsgrenze und ohne Internet ([Bericht](docs/BLUETOOTH-BOX.md))
 - **Neuladen statt Neustart** (`pruefung/ha-neuladen`) und **Satellit-Wächter** (`windows/klingel_waechter.ps1`)
 
 Alle Änderungen mit Datum und Begründung: [CHANGELOG.md](CHANGELOG.md).
@@ -72,6 +75,9 @@ Alle Änderungen mit Datum und Begründung: [CHANGELOG.md](CHANGELOG.md).
 | Sprechererkennung (Ohr) | ✅ läuft, Schwellen werden noch justiert |
 | Chatseite mit Diktieren | ✅ läuft stabil |
 | Mittler zu einer großen KI, mit Ja/Nein-Knopf für Befehle | ✅ geprüft am 15.12.2026, Befehle dürfen bisher nur lesen |
+| Zweite KI schlägt im Gedächtnis nach | ✅ läuft seit 19.12.2026, Nutzen noch nicht gemessen |
+| Musik über Bluetooth-Box | ✅ läuft seit 19.12.2026, Langzeiterfahrung fehlt |
+| Türwächter | ✅ läuft seit 19.12.2026, echter Nachtalarm mit der neuen Fassung steht noch aus |
 | Rückblick und Sprach-Tagebuch | ✅ geprüft am 15.12.2026 |
 | Traumphase mit Knöpfen für Widersprüche | ✅ läuft seit 15.12.2026, Erfahrung bisher aus einer Nacht |
 | Gehirn-Anzeige (Erinnerungen als Punktwolke) | 🛠️ in Arbeit |
@@ -165,7 +171,7 @@ Das Projekt soll mit einem **normalen Geldbeutel** funktionieren. Karten mit 24 
    durch einen eigenen langen Zufallswert ersetzen.
 4. `windows/`: Adressen oben in den Skripten anpassen.
 
-Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Erfahrungsberichte: [günstiger Küchen-Satellit mit dem Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md) und [die Traumphase](docs/TRAUMPHASE.md).
+Die ausführliche Schritt-für-Schritt-Anleitung steht in [INSTALL.md](INSTALL.md). Erfahrungsberichte: [günstiger Küchen-Satellit mit dem Atom Echo](docs/anleitungen/atom-echo-kuechensatellit.md), [die Traumphase](docs/TRAUMPHASE.md), [eine zweite KI am selben Gedächtnis](docs/FREMD-KI.md), [der Türwächter](docs/TUERWAECHTER.md) und [Bluetooth-Box statt Echo](docs/BLUETOOTH-BOX.md).
 
 ## Wer das baut
 

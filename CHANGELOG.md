@@ -10,6 +10,31 @@ Jarvis arbeitet als **Vorschalter vor einer großen KI**. Das kleine lokale Mode
 
 Für Home Assistant gibt es bereits offizielle Integrationen großer Anbieter. Dort trägt man den API-Schlüssel ein, und jede Frage geht hinaus und wird bezahlt. Diese Integrationen haben keine Weiche, kein lokales Gedächtnis und keinen Ja/Nein-Knopf. Geplant ist, den Mittler später als **installierbaren Baustein** anzubieten: Schlüssel eintragen, Anbieter wählen, fertig. Gedächtnis und Regeln bleiben gleich, der Anbieter ist austauschbar. So können andere ihn nachrüsten, ohne an der Konsole zu basteln.
 
+## 2026-12-20 – Wochenstand
+
+Die folgenden Punkte laufen bei uns. Im Repository liegen davon bisher die drei Berichte, die Vorlage für die zweite KI und der Abspieldienst für die Bluetooth-Box. Der Code für Musiksuche, Würfel und Besuchsmodus folgt, sobald er bereinigt ist.
+
+### Eine zweite KI am selben Gedächtnis
+- **Automatisches Nachschlagen:** Arbeitet der Nutzer am PC mit einer großen KI, legt ein kleines Programm bei jeder Nachricht bis zu fünf passende Erinnerungen dazu, nur lesend. *Warum:* In langen Gesprächen wird der ältere Teil zusammengefasst, Einzelheiten gehen verloren, und die KI reimt sich den Rest zusammen. Jetzt sieht sie nach, statt zu raten ([Bericht](docs/FREMD-KI.md), [Vorlage](fremd-ki/)).
+- **Offen gesagt:** Diese Einträge verlassen das Haus. Die Vorlage lässt deshalb alles weg, was als privat markiert ist.
+
+### Der Türwächter: die Anlage passt auf
+- **Tür-Überwachung per Funk:** Ein Türkontakt am Router meldet, wenn die Haustür eines Angehörigen aufgeht. Nachts klingelt ein Haustelefon, am Tag kommt eine stille Nachricht. Ohne Kamera und ohne Cloud-Dienst für die Erkennung ([Bericht](docs/TUERWAECHTER.md)).
+- **Lücke gefunden und geschlossen:** Die Abfrage alle zehn Sekunden übersah kurze Öffnungen (1 von 10 erkannt). Der neue Türwächter fragt jede Sekunde: 10 von 10.
+- **Türprotokoll:** Uhrzeit, Dauer und was die Anlage getan hat, als Seite in Home Assistant.
+- **Tägliche Selbstprüfung:** grün „Türalarm okay“, rot „Türalarm Problem“. *Lehre:* Ein stiller Alarm kann auch ein kaputter sein.
+
+### Eigene Musik statt Streaming
+- **Musik aus dem eigenen Archiv:** „Spiele Musik von …“, „Spiele Blues“, Alben und Playlists kommen zuerst aus Jellyfin im Heimnetz. Dazu Zufall, Wiederholen und eine kleine Steuerleiste im Browser.
+- **Bluetooth-Box statt Echo in der Werkstatt:** Über den Echo ging jeder Befehl durch Amazons Wolke, mit Verzögerung und Obergrenze. Jetzt spielt eine Bluetooth-Box direkt vom eigenen Server: Ton nach etwa einer Sekunde, „Stopp“ sofort, ohne Internet. *Lehre:* Das Knacken beim Liedwechsel kam vom eigenen Programm, nicht vom Funk ([Bericht](docs/BLUETOOTH-BOX.md), [Code](bluetooth-box/)).
+- **Auch Gäste dürfen Musik:** Nach dem Weckwort nimmt der PC Musikwünsche von jeder Stimme an, alles Private bleibt dem Hauptnutzer vorbehalten. *Ursache:* Jarvis hielt eine zweite Person für den Fernseher und verwarf ihren Wunsch. *Stand:* offline geprüft, im Alltag noch nicht bestätigt.
+
+### Im Alltag gelernt
+- **Besuchsmodus:** „Besuch ist da“, und auch der Hauptnutzer wird wie ein Gast behandelt. So plaudert Jarvis vor anderen nichts aus.
+- **Eigenes Echo:** Ein Mikrofonwürfel hörte die Antwort des Lautsprechers und antwortete sich selbst. Jarvis erkennt jetzt seine eigenen Sätze.
+- **„Warum hast du das gesagt?“** Jarvis nennt die Quelle seiner letzten Antwort, statt sich eine Begründung auszudenken.
+- **Keine erfundenen Timer:** „Der Timer läuft“ sagt Jarvis nur noch, wenn wirklich einer gestellt wurde.
+
 ## 2026-12-15 (2) – Schneller, ehrlicher Rückblick, Knöpfe für Widersprüche
 
 Heute hat der Nutzer alle fertig gemeldeten Bausteine einzeln per Stimme geprüft. Dabei kamen Fehler heraus, die kein automatischer Test gezeigt hatte.
