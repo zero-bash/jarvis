@@ -1,5 +1,7 @@
 # JARVIS – ein lokaler Sprachassistent mit persönlichem Erfahrungsgedächtnis
 
+**Menschen bewahren ihr Gedächtnis auf, um sich später an sich selbst zu erinnern.**
+
 > **Stand: Werkstattbericht.** Das ist ein Hausprojekt, das jeden Tag läuft, aber es ist jung und hat noch Holpersteine.
 > Wir veröffentlichen früh, um uns auszutauschen, von anderen zu lernen und Leuten zu helfen, die an denselben Stellen hängen.
 
@@ -20,6 +22,17 @@ Korrekturen, Entscheidungen und ihre Folgen – alles ist beim nächsten Mal ver
 Die Forschungsfrage dahinter: *Kann eine KI mit einem strukturierten, persönlichen Erfahrungsgedächtnis nachweislich
 bessere Entscheidungen treffen, wiederkehrende Fehler vermeiden und Zusammenhänge zuverlässiger erkennen?*
 Ein einfacher Vergleich mit und ohne Gedächtnis ist geplant und wird hier veröffentlicht.
+
+## Der Grundsatz
+
+> Wer ein Buch verbrennt, nimmt den Toten die Stimme, den Lebenden die Wahl und den Kindern die Frage.
+
+Bücher sind aufgeschriebene Gedanken, und ein gespeichertes Gedächtnis ist es auch. Wer fremde Erinnerungen löscht, löscht Vergangenheit, Gegenwart und Zukunft zugleich. Entscheidend ist deshalb nicht nur, dass es diese Daten gibt, sondern was mit ihnen geschieht:
+
+- **Über das eigene Gedächtnis entscheidet jeder selbst:** was hineinkommt, was bleibt und was wieder geht.
+- **Niemand löscht das Gedächtnis eines anderen,** kein Einzelner, kein Anbieter und keine Gesellschaft.
+- **Nicht jeder darf hineinsehen.** Wer Zugriff bekommt, bestimmt der Mensch, dem es gehört.
+- **Es ist ein Angebot, keine Pflicht.** Auch ein Gedanke, den man für sich behält, ist frei.
 
 ## Aufbau
 

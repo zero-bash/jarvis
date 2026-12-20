@@ -1,5 +1,7 @@
 # JARVIS – a local voice assistant with a personal experience memory
 
+**People preserve their memory so that they can later remember themselves.**
+
 > **Status: work in progress.** This is a home project that runs every day, but it is young and still has rough edges.
 > We publish it early to exchange ideas, learn from others and help people who are stuck at the same places.
 
@@ -20,6 +22,17 @@ corrections you made, decisions and their outcomes are forgotten. JARVIS tries a
 The research question behind it: *Does a structured, personal experience memory measurably help an AI make better
 decisions, avoid repeated mistakes and recognise connections more reliably?* A simple with/without-memory comparison
 is planned and will be published here.
+
+## The principle
+
+> Whoever burns a book takes the voice from the dead, the choice from the living and the question from the children.
+
+Books are thoughts written down, and so is a stored memory. Whoever deletes another person's memories erases past, present and future at once. So what matters is not only that this data exists, but what is done with it:
+
+- **Everyone decides about their own memory:** what goes in, what stays and what is removed.
+- **Nobody deletes another person's memory,** no individual, no provider and no society.
+- **Not everyone may look inside.** Access is decided by the person it belongs to.
+- **It is an offer, not a duty.** A thought you keep to yourself is free, too.
 
 ## Architecture
 

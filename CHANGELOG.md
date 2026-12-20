@@ -14,6 +14,9 @@ Für Home Assistant gibt es bereits offizielle Integrationen großer Anbieter. D
 
 Die folgenden Punkte laufen bei uns. Im Repository liegen davon bisher die drei Berichte, die Vorlage für die zweite KI und der Abspieldienst für die Bluetooth-Box. Der Code für Musiksuche, Würfel und Besuchsmodus folgt, sobald er bereinigt ist.
 
+### Der Grundsatz auf der Startseite
+- Auf der Startseite steht jetzt, wozu das Projekt da ist und wie mit einem gespeicherten Gedächtnis umgegangen werden soll. *Warum:* Die Technik erklärt nur das Wie. Wem die Erinnerungen gehören und wer sie löschen darf, muss vorher klar sein.
+
 ### Eine zweite KI am selben Gedächtnis
 - **Automatisches Nachschlagen:** Arbeitet der Nutzer am PC mit einer großen KI, legt ein kleines Programm bei jeder Nachricht bis zu fünf passende Erinnerungen dazu, nur lesend. *Warum:* In langen Gesprächen wird der ältere Teil zusammengefasst, Einzelheiten gehen verloren, und die KI reimt sich den Rest zusammen. Jetzt sieht sie nach, statt zu raten ([Bericht](docs/FREMD-KI.md), [Vorlage](fremd-ki/)).
 - **Liste zum Nachsehen:** Auf dem eigenen PC steht zu jeder Nachricht, welche Einträge mitgegangen sind.
