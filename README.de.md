@@ -1,5 +1,7 @@
 # JARVIS – ein lokaler Sprachassistent mit persönlichem Erfahrungsgedächtnis
 
+> ⚠️ **Umzug von Claude Code auf Linux?** Erst [diese Warnung](docs/WARNUNG-claude-memory-linux.md) lesen: Beim Notizordner zählt Groß-/Kleinschreibung, sonst fehlen die Notizen still.
+
 **Menschen bewahren ihr Gedächtnis auf, um sich später an sich selbst zu erinnern.**
 
 > **Stand: Werkstattbericht.** Das ist ein Hausprojekt, das jeden Tag läuft, aber es ist jung und hat noch Holpersteine.

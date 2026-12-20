@@ -1,5 +1,7 @@
 # JARVIS – a local voice assistant with a personal experience memory
 
+> ⚠️ **Moving Claude Code to Linux?** Read [this warning](docs/WARNUNG-claude-memory-linux.md) first: the memory folder name is case-sensitive, notes can silently stop loading.
+
 **People preserve their memory so that they can later remember themselves.**
 
 > **Status: work in progress.** This is a home project that runs every day, but it is young and still has rough edges.
