@@ -3,6 +3,10 @@
 Kurz und mit Datum: was geändert wurde, warum, und was es gebracht hat.
 Keine Adressen, Passwörter oder privaten Inhalte. Wird später als CHANGELOG ins Repository übernommen.
 
+## 2026-12-23 – Weckwort-Empfehlung geändert
+
+- **Empfohlen ist jetzt „Okay Nabu“ statt des eigenen Modells „Jarvis“** ([Erfahrungen](docs/WECKWORT.md), Deutsch und Englisch). *Warum:* Das selbst trainierte „Jarvis“ war launisch, „Hey Jarvis“ sprang wahrscheinlich auch bei bloßer Namensnennung an, und ein vergessenes zweites Weckwort brachte zusätzliche Fehlauslösungen. Wer nachbaut, soll sich die Tage der Fehlersuche sparen.
+
 ## Ausblick (Stand 14.12.2026)
 
 ### Idee für später: der Mittler als kostensparender Vorschalter

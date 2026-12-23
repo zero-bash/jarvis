@@ -8,7 +8,7 @@ Der Atom Echo (ESP32, rund 15 €) ist ein günstiges Mikrofon, mit dem man eine
 
 - **Gut:** Er erkennt das Weckwort auf dem Gerät selbst (microWakeWord) und schickt die Sprache an Home Assistant. Er ist klein, sparsam und läuft über USB-Strom.
 - **Schwach:** Der Lautsprecher ist winzig und leise. Wir lassen deshalb einen vorhandenen Echo-Lautsprecher (Alexa) in der Küche antworten, der Atom bleibt stumm.
-- **Weckwort:** „Okay Nabu“ funktioniert mit deutscher Aussprache sehr zuverlässig. Das vorgefertigte „Hey Jarvis“ ist auf amerikanische Aussprache trainiert und hat bei uns kaum ausgelöst, auch nicht mit niedrigerer Schwelle. Ein eigenes Modell steht auf unserer Liste.
+- **Weckwort:** „Okay Nabu“ funktioniert mit deutscher Aussprache sehr zuverlässig. Das vorgefertigte „Hey Jarvis“ ist auf amerikanische Aussprache trainiert und hat bei uns kaum ausgelöst, auch nicht mit niedrigerer Schwelle. Ein eigenes Modell steht auf unserer Liste. Wichtig: „Hey Jarvis“ auch als zweites Weckwort ausgeschaltet lassen, sonst kommen Fehlauslösungen dazu ([Weckwort-Erfahrungen](../WECKWORT.md)).
 
 ## Erstes Aufspielen
 

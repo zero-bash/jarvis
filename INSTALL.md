@@ -102,7 +102,7 @@ Musik- und Haustür-Wünsche und fragt bei Wissensfragen SearXNG.
 - **Whisper**: `wyoming-faster-whisper` mit GPU (`--device cuda`), Modell `large-v3-turbo`, Sprache `de`. Tipp: Mit `--initial-prompt "Jarvis, Ortsnamen, Raumnamen"` erkennt Whisper eigene Wörter besser.
   Läuft das Ohr (Schritt 7), lauscht Whisper nur lokal, z. B. `--uri tcp://127.0.0.1:10302`.
 - **Sprachausgabe**: `pocket-tts-german-wyoming` (natürliche Stimme) oder Piper.
-- **Wachwort**: eigenes openWakeWord-Modell „Jarvis“, trainiert mit `openwakeword-trainer`.
+- **Weckwort**: mit dem fertigen „Okay Nabu“ anfangen, das bei Home Assistant dabei ist. Ein eigenes openWakeWord-Modell „Jarvis“ (trainiert mit `openwakeword-trainer`) erst später als Versuch, mit dem Mikrofon und in dem Raum, in dem es laufen soll. Warum: [Weckwort-Erfahrungen](docs/WECKWORT.md).
 - **Satellit am PC**: die Browser-Karte `voice-satellite-card` (HACS) auf einem Dashboard. Für Ansagen und Erinnerungen
   braucht Home Assistant den Satelliten als `assist_satellite.*`-Entität.
   Wir nutzen die Karte mit zwei kleinen eigenen Änderungen: eine zufällig gewählte Begrüßung nach dem Wachwort und eine

@@ -1,6 +1,8 @@
 # JARVIS – a local voice assistant with a personal experience memory
 
 > ⚠️ **Moving Claude Code to Linux?** Read [this warning](docs/WARNUNG-claude-memory-linux.md) first: the memory folder name is case-sensitive, notes can silently stop loading.
+>
+> ⚠️ **Wake word:** don't call it "Jarvis". Start with "Okay Nabu", [here's why](docs/WECKWORT.md#the-wake-word-start-with-okay-nabu-not-jarvis).
 
 **People preserve their memory so that they can later remember themselves.**
 
@@ -40,7 +42,7 @@ Books are thoughts written down, and so is a stored memory. Whoever deletes anot
 
 ```
  microphone ──► Home Assistant voice pipeline ──► memory proxy ──► local LLM (Ollama)
- (browser satellite,        wake word "Jarvis",        │   finds / stores memories
+ (browser satellite,        wake word "Okay Nabu",     │   finds / stores memories
   later ESP32 boxes)        Whisper, TTS               ▼
                                                   PostgreSQL + pgvector
 ```
@@ -60,7 +62,7 @@ Language of code comments and prompts: German (it is a German-speaking household
 
 ## What works today
 
-- Wake word "Jarvis" (custom openWakeWord model), local speech recognition, natural local voice
+- Wake word "Okay Nabu" (recommended, [why not "Jarvis"](docs/WECKWORT.md#the-wake-word-start-with-okay-nabu-not-jarvis)), local speech recognition, natural local voice
 - Personal memory: remembers facts, uses them only when relevant, daily review, voice confirmation of facts
 - Kitchen timer ("Timer 10 Minuten in der Küche") with announcement on the PC or a chosen room speaker
 - "Musik an" – resumes the last Spotify playlist
@@ -86,7 +88,8 @@ All changes with date and reason: [CHANGELOG.md](CHANGELOG.md) (German).
 
 | Part | Status |
 |---|---|
-| Wake word, speech recognition, voice | ✅ stable |
+| Speech recognition, voice | ✅ stable |
+| Wake word | ✅ "Okay Nabu" works; ⚠️ own model "Jarvis" unreliable, not recommended ([experience](docs/WECKWORT.md#the-wake-word-start-with-okay-nabu-not-jarvis)) |
 | Memory (remember, search, confirm, deactivate) | ✅ stable |
 | Calendar, appointments, birthdays, daily reminder | ✅ stable |
 | Music (Spotify, playlist by name, ducking, next track) | ✅ stable |

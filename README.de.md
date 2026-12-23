@@ -1,6 +1,8 @@
 # JARVIS – ein lokaler Sprachassistent mit persönlichem Erfahrungsgedächtnis
 
 > ⚠️ **Umzug von Claude Code auf Linux?** Erst [diese Warnung](docs/WARNUNG-claude-memory-linux.md) lesen: Beim Notizordner zählt Groß-/Kleinschreibung, sonst fehlen die Notizen still.
+>
+> ⚠️ **Weckwort:** Ruf ihn nicht „Jarvis“. Fang mit „Okay Nabu“ an, [warum](docs/WECKWORT.md).
 
 **Menschen bewahren ihr Gedächtnis auf, um sich später an sich selbst zu erinnern.**
 
@@ -40,7 +42,7 @@ Bücher sind aufgeschriebene Gedanken, und ein gespeichertes Gedächtnis ist es 
 
 ```
  Mikrofon ──► Home-Assistant-Sprachkette ──► Gedächtnis-Zwischenstation ──► lokales Sprachmodell (Ollama)
- (Browser-Satellit,    Wachwort "Jarvis",          │   findet / speichert Erinnerungen
+ (Browser-Satellit,    Weckwort "Okay Nabu",       │   findet / speichert Erinnerungen
   später ESP32-Boxen)  Whisper, Sprachausgabe      ▼
                                               PostgreSQL + pgvector
 ```
@@ -56,7 +58,7 @@ Bücher sind aufgeschriebene Gedanken, und ein gespeichertes Gedächtnis ist es 
 
 ## Was heute schon läuft
 
-- Wachwort „Jarvis“ (eigenes openWakeWord-Modell), lokale Spracherkennung, natürliche lokale Stimme
+- Weckwort „Okay Nabu“ (empfohlen, [warum nicht „Jarvis“](docs/WECKWORT.md)), lokale Spracherkennung, natürliche lokale Stimme
 - Persönliches Gedächtnis: merkt sich Tatsachen, nutzt sie nur, wenn sie passen, Tagesrückblick, Bestätigen per Sprache
 - Küchentimer („Timer 10 Minuten in der Küche“) mit Ansage am PC oder im gewählten Raum
 - „Musik an“ – setzt die letzte Spotify-Playlist fort
@@ -82,7 +84,8 @@ Alle Änderungen mit Datum und Begründung: [CHANGELOG.md](CHANGELOG.md).
 
 | Baustein | Stand |
 |---|---|
-| Wachwort, Spracherkennung, Sprachausgabe | ✅ läuft stabil |
+| Spracherkennung, Sprachausgabe | ✅ läuft stabil |
+| Weckwort | ✅ „Okay Nabu“ läuft; ⚠️ eigenes Modell „Jarvis“ unzuverlässig, nicht empfohlen ([Erfahrungen](docs/WECKWORT.md)) |
 | Gedächtnis (Merken, Suchen, Bestätigen, Abschalten) | ✅ läuft stabil |
 | Kalender, Termine, Geburtstage, tägliche Erinnerung | ✅ läuft stabil |
 | Musik (Spotify, Playlist per Name, Ducking, nächstes Lied) | ✅ läuft stabil |

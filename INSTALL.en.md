@@ -106,7 +106,7 @@ calendar, music and doorbell requests, and asks SearXNG for knowledge questions.
   Tip: `--initial-prompt "Jarvis, place names, room names"` helps Whisper with your own words.
   If the ear runs (step 7), Whisper listens locally only, e.g. `--uri tcp://127.0.0.1:10302`.
 - **Text-to-speech**: `pocket-tts-german-wyoming` (natural voice) or Piper.
-- **Wake word**: a custom openWakeWord model "Jarvis", trained with `openwakeword-trainer`.
+- **Wake word**: start with the ready-made "Okay Nabu" that comes with Home Assistant. Try a custom openWakeWord model "Jarvis" (trained with `openwakeword-trainer`) only later, with the microphone and in the room where it will run. Why: [wake word experience](docs/WECKWORT.md#the-wake-word-start-with-okay-nabu-not-jarvis).
 - **Satellite on the PC**: the browser card `voice-satellite-card` (HACS) on a dashboard. For announcements and
   reminders Home Assistant needs the satellite as an `assist_satellite.*` entity.
   We use the card with two small changes of our own: a randomly chosen greeting after the wake word, and a microphone
