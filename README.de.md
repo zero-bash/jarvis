@@ -3,6 +3,8 @@
 > ⚠️ **Umzug von Claude Code auf Linux?** Erst [diese Warnung](docs/WARNUNG-claude-memory-linux.md) lesen: Beim Notizordner zählt Groß-/Kleinschreibung, sonst fehlen die Notizen still.
 >
 > ⚠️ **Weckwort:** Ruf ihn nicht „Jarvis“. Fang mit „Okay Nabu“ an, [warum](docs/WECKWORT.md).
+>
+> 📄 **Fallbericht:** [Wenn eine KI nicht merkt, dass ihr Gedächtnis fehlt](docs/BERICHT-gedaechtnis-fehlt-20261227.md)
 
 **Menschen bewahren ihr Gedächtnis auf, um sich später an sich selbst zu erinnern.**
 

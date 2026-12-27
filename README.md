@@ -3,6 +3,8 @@
 > ⚠️ **Moving Claude Code to Linux?** Read [this warning](docs/WARNUNG-claude-memory-linux.md) first: the memory folder name is case-sensitive, notes can silently stop loading.
 >
 > ⚠️ **Wake word:** don't call it "Jarvis". Start with "Okay Nabu", [here's why](docs/WECKWORT.md#the-wake-word-start-with-okay-nabu-not-jarvis).
+>
+> 📄 **Case report (German):** [when an AI does not notice that its memory is missing](docs/BERICHT-gedaechtnis-fehlt-20261227.md)
 
 **People preserve their memory so that they can later remember themselves.**
 

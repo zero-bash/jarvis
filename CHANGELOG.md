@@ -3,6 +3,10 @@
 Kurz und mit Datum: was geändert wurde, warum, und was es gebracht hat.
 Keine Adressen, Passwörter oder privaten Inhalte. Wird später als CHANGELOG ins Repository übernommen.
 
+## 2026-12-27 – Fallbericht
+
+- **Neuer Fallbericht:** [Wenn eine KI nicht merkt, dass ihr Gedächtnis fehlt](docs/BERICHT-gedaechtnis-fehlt-20261227.md) – der 20.12. ohne Arbeitsnotizen, die Zahlen, was seitdem geändert ist und das freihändige Reden.
+
 ## 2026-12-23 – Weckwort-Empfehlung geändert
 
 - **Empfohlen ist jetzt „Okay Nabu“ statt des eigenen Modells „Jarvis“** ([Erfahrungen](docs/WECKWORT.md), Deutsch und Englisch). *Warum:* Das selbst trainierte „Jarvis“ war launisch, „Hey Jarvis“ sprang wahrscheinlich auch bei bloßer Namensnennung an, und ein vergessenes zweites Weckwort brachte zusätzliche Fehlauslösungen. Wer nachbaut, soll sich die Tage der Fehlersuche sparen.
