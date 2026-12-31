@@ -3,6 +3,10 @@
 Kurz und mit Datum: was geändert wurde, warum, und was es gebracht hat.
 Keine Adressen, Passwörter oder privaten Inhalte. Wird später als CHANGELOG ins Repository übernommen.
 
+## 2026-12-31 – Startseite neu
+
+- **Startseite neu:** Weg, Kurswechsel vom 30.12., Stand; alter Weg nach [docs/STAND-BIS-20261229.de.md](docs/STAND-BIS-20261229.de.md) (englisch: [docs/STAND-BIS-20261229.md](docs/STAND-BIS-20261229.md)).
+
 ## 2026-12-27 – Fallbericht
 
 - **Neuer Fallbericht:** [Wenn eine KI nicht merkt, dass ihr Gedächtnis fehlt](docs/BERICHT-gedaechtnis-fehlt-20261227.md) – der 20.12. ohne Arbeitsnotizen, die Zahlen, was seitdem geändert ist und das freihändige Reden.
