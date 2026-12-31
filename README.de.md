@@ -8,6 +8,8 @@
 
 *English version: [README.md](README.md)*
 
+**Klein anfangen:** [Stufe 0, eine KI mit Gedächtnis ohne Server und Abo](docs/STUFE-0.md) (Gedanke, noch nicht erprobt)
+
 > ⚠️ **Umzug von Claude Code auf Linux?** Erst [diese Warnung](docs/WARNUNG-claude-memory-linux.md) lesen: Beim Notizordner zählt Groß-/Kleinschreibung, sonst fehlen die Notizen still.
 
 ## Worum es geht
